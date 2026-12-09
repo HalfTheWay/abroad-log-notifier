@@ -70,12 +70,12 @@ object Notifier {
     fun svcNotif(c: Context): Notification {
         init(c)
         val pi = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(c, CH_SVC).setSmallIcon(R.drawable.ic_plane).setContentTitle("Abroad Log Notifier aktif").setContentText("Bridge lokal 127.0.0.1:8765 siap").setContentIntent(pi).setOngoing(true).build()
+        return Notification.Builder(c, CH_SVC).setSmallIcon(R.drawable.ic_plane).setColor(Color.parseColor("#181E27")).setLargeIcon(Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888).apply{val cv=Canvas(this);cv.drawColor(Color.parseColor("#181E27"));c.getDrawable(R.drawable.ic_plane)?.let{d->d.setTint(Color.parseColor("#5BB6D6"));d.setBounds(24,24,104,104);d.draw(cv)}}).setContentTitle("Abroad Log Notifier aktif").setContentText("Bridge lokal 127.0.0.1:8765 siap").setContentIntent(pi).setOngoing(true).build()
     }
     fun show(c: Context, id: Int, title: String, body: String) {
         init(c); if (!canNotify(c)) return
         val pi = PendingIntent.getActivity(c, id, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.torn.com/page.php?sid=travel")), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(c, CH_ALT).setSmallIcon(R.drawable.ic_plane).setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body)).setContentIntent(pi).setAutoCancel(true).build()
+        val n = Notification.Builder(c, CH_ALT).setSmallIcon(R.drawable.ic_plane).setColor(Color.parseColor("#181E27")).setLargeIcon(Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888).apply{val cv=Canvas(this);cv.drawColor(Color.parseColor("#181E27"));c.getDrawable(R.drawable.ic_plane)?.let{d->d.setTint(Color.parseColor("#5BB6D6"));d.setBounds(24,24,104,104);d.draw(cv)}}).setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body)).setContentIntent(pi).setAutoCancel(true).build()
         (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(id, n)
     }
 }
