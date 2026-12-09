@@ -416,8 +416,8 @@ class MainActivity : Activity() {
         }
         setContentView(scroll); refresh()
     }
-    override fun onResume() { super.onResume(); h.post(ticker) }
-    override fun onPause() { super.onPause(); h.removeCallbacks(ticker) }
+    override fun onResume() { super.onResume(); h.post(tick) }
+    override fun onPause() { super.onPause(); h.removeCallbacks(tick) }
 
     private fun fmtAgo(now: Long, t: Long) = if (t <= 0L) "belum pernah" else "${(now - t).coerceAtLeast(0)} dtk lalu"
     private fun refresh() {
