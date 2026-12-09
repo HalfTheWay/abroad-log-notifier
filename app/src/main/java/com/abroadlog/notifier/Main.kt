@@ -346,7 +346,6 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b); Notifier.init(this)
         window.statusBarColor = Color.parseColor("#12161D"); window.navigationBarColor = Color.parseColor("#12161D")
-        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
         if (Build.VERSION.SDK_INT >= 33 && !Notifier.canNotify(this)) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
         if (Prefs.isSrvOn(this)) BridgeService.start(this)
 
@@ -414,7 +413,7 @@ class MainActivity : Activity() {
                 ins
             }
         }
-        setContentView(scroll); refresh()
+        setContentView(scroll); scroll.post { try { if (Build.VERSION.SDK_INT >= 30) window.insetsController?.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS) } catch (_: Exception) {} }; refresh()
     }
     override fun onResume() { super.onResume(); h.post(tick) }
     override fun onPause() { super.onPause(); h.removeCallbacks(tick) }
