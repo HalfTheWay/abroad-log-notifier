@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Abroad Purchase Log
 // @namespace    calvin.torn.abroadlog
-// @version      2.2.0
+// @version      2.3.0
 // @description  Mencatat riwayat beli & jual item di luar negeri dari log Torn API (digabung per penerbangan), lengkap dengan negara, quick travel, dan sinkronisasi penuh ke aplikasi Android Abroad Log Notifier.
 // @match        https://www.torn.com/*
 // @run-at       document-idle
@@ -25,7 +25,7 @@
   
   var LOG_BUY = 4201, LOG_SELL = 4211, LOG_DEP = 6000, LOG_ARR = 6003, HOME_ID = 1;
   var IDS_ALL = [LOG_BUY, LOG_SELL, LOG_DEP, LOG_ARR], IDS_FULL = [LOG_BUY, LOG_SELL, LOG_DEP], IDS_EXT = [LOG_SELL, LOG_DEP];
-  var VERSION = '2.2.0', API = 'https://api.torn.com/v2', PAGE = 100, MAX_PAGES = 300;
+  var VERSION = '2.3.0', API = 'https://api.torn.com/v2', PAGE = 100, MAX_PAGES = 300;
   var OVERLAP_DEEP = 72 * 3600, OVERLAP_QUICK = 15 * 60, DEEP_EVERY = 6 * 3600, RAW_KEEP = 7 * 86400, ITEM_TTL = 6 * 3600;
   var STALE_AUTO = 5 * 60, STALE_OPEN = 60, ROWS_STEP = 60, LONGPRESS = 450;
   var K = { key: 'abl_key', data: 'abl_data', meta: 'abl_meta', bucket: 'abl_b_', halt: 'abl_halt', lock: 'abl_lock', areas: 'abl_areas', areasAuto: 'abl_areas_auto', visit: 'abl_visit', items: 'abl_items', cfg: 'abl_cfg', travel: 'abl_travel', trips: 'abl_trips', bridged: 'abl_bridged' };
@@ -474,7 +474,7 @@
   function setTravel(t) {
     var prev = S.travel; S.travel = t;
     try { trackVisit(prev, t); } catch (e) {}
-    paintFab(); paintTravel(); bridgeSync(); bridgePushState(false);
+    paintFab(); paintTravel(); bridgeSync(); setTimeout(function () { bridgePushState(false); }, 300);
     if (prev && travelKind(prev) === 'abroad' && t && travelKind(t) !== 'abroad' && S.cfg.auto && getKey() && !S.busy) setTimeout(function () { runSync({ silent: true }); }, 4000);
   }
   function scheduleTravel() {
@@ -521,7 +521,7 @@
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (typeof GM_xmlhttpRequest !== 'function') { cb('unreachable'); return; }
     GM_xmlhttpRequest({
-      method: method, url: base + path, headers: headers, data: body, timeout: 4000,
+      method: method, url: base + path, headers: headers, data: body, timeout: 8000,
       onload: function (r) {
         var j = null; try { j = JSON.parse(r.responseText); } catch (e) {}
         if (r.status >= 200 && r.status < 300 && j && j.ok) { bridgeBackoff = 15; bridgeNextTry = 0; cb(null, j); }
@@ -763,6 +763,15 @@
     '.sx{position:relative;height:36px;min-width:0;border:1px solid #2c3645;border-radius:8px;background:#12161d}.sx .sxv{position:absolute;left:0;right:26px;top:0;bottom:0;display:flex;align-items:center;font-size:14px;pointer-events:none}.sx .sxv>.mq-host{flex:1 1 auto}.sx .sxt{flex:none}.sx>svg{position:absolute;right:9px;top:50%;margin-top:-7px;color:#93a0b3;transform:rotate(90deg);pointer-events:none}.sx select{position:absolute;inset:0;z-index:2;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;font-size:16px;cursor:pointer;-webkit-appearance:none;appearance:none}',
     '.det{display:flex;align-items:center;gap:8px;width:172px;height:44px;padding:0 10px;border:1px solid rgba(61,220,132,.28);border-radius:8px;background:rgba(61,220,132,.07)}.det .dk{flex:none;display:grid;place-items:center;color:#3ddc84}.det .dtx{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;line-height:1.3}.det .mq-host{font-size:14px;font-weight:600}.det small{font-size:11px;color:#7fbf9a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.det.no{border:1px dashed #2c3645;background:transparent}.det.no .dk,.det.no small{color:#93a0b3}.det.no .mq-host{font-weight:400;color:#93a0b3}',
     '.filters .isel{flex:1 1 150px;min-width:150px}@keyframes flyby{0%{transform:translate(0,0);opacity:1}38%{transform:translate(22px,-22px);opacity:0}39%{transform:translate(-22px,22px);opacity:0}100%{transform:translate(0,0);opacity:1}}'
+    ,'.scrim{animation:ablFade .22s ease both}',
+    '.sheet{animation:ablSlide .28s cubic-bezier(.16,1,.3,1) both}',
+    '@keyframes ablFade{from{opacity:0}to{opacity:1}}',
+    '@keyframes ablSlide{from{opacity:0;transform:translateY(24px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}',
+    '.fab{transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .2s ease,border-color .2s ease}.fab:active{transform:scale(.92)}',
+    '.fab.st-fly{box-shadow:0 0 0 3px rgba(61,220,132,.18),0 4px 14px rgba(0,0,0,.5)}.fab.st-abroad{box-shadow:0 0 0 3px rgba(79,157,255,.18),0 4px 14px rgba(0,0,0,.5)}',
+    '.btn,.chip,.tab,.row,.sech,.fhead{transition:transform .1s ease,background-color .15s ease,opacity .15s ease,border-color .15s ease}',
+    '.btn:active,.chip:active{transform:scale(.96)}.row{border-radius:10px;margin:1px 8px;width:calc(100% - 16px)}.row:active{background:#232c3a;transform:scale(.99)}',
+    '.kids,.detail{animation:ablFade .2s ease both}'
   ].join('\n');
   
   function plane(size) { return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>'; }
@@ -1070,7 +1079,7 @@
       GM_registerMenuCommand(T('menuOpen'), function () { if (!isOpen()) openPanel(); });
       GM_registerMenuCommand(T('menuTravel'), function () { location.assign(TRAVEL_URL); });
     }
-    bridgeSync(); bridgePushState(false);
+    bridgeSync(); setTimeout(function () { bridgePushState(false); }, 300);
     idle(function () { if (getKey() && !isHalted()) refreshTravel(25); }, 1500);
     if (S.cfg.auto && getKey() && !isHalted() && nowTs() - S.meta.lastSync > STALE_AUTO) idle(function () { runSync({ silent: true }); }, 4000);
   }
