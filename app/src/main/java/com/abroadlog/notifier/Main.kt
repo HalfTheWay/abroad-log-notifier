@@ -6,6 +6,7 @@ import android.app.*
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.*
+import android.content.res.Configuration
 import android.content.pm.*
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -34,10 +35,12 @@ data class FlightSchedule(val eta: Long, val dest: String, val lead: Int, val la
 object Prefs {
     private const val CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private fun sp(c: Context) = c.applicationContext.getSharedPreferences("abroad_log_prefs", Context.MODE_PRIVATE)
-    fun isEn(c: Context) = sp(c).getBoolean("lang_en", false)
-    fun setEn(c: Context, en: Boolean) = sp(c).edit().putBoolean("lang_en", en).apply()
-    fun isLight(c: Context) = sp(c).getBoolean("theme_light", false)
-    fun setLight(c: Context, on: Boolean) = sp(c).edit().putBoolean("theme_light", on).apply()
+    fun langMode(c: Context) = sp(c).getInt("lang_mode", 0)
+    fun setLangMode(c: Context, m: Int) = sp(c).edit().putInt("lang_mode", m).apply()
+    fun isEn(c: Context) = when (langMode(c)) { 1 -> false; 2 -> true; else -> !Locale.getDefault().language.lowercase().let { it == "id" || it == "in" } }
+    fun themeMode(c: Context) = sp(c).getInt("theme_mode", 0)
+    fun setThemeMode(c: Context, m: Int) = sp(c).edit().putInt("theme_mode", m).apply()
+    fun isLight(c: Context) = when (themeMode(c)) { 1 -> false; 2 -> true; else -> (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES }
     fun isBlur(c: Context) = sp(c).getBoolean("ui_blur", true)
     fun setBlur(c: Context, on: Boolean) = sp(c).edit().putBoolean("ui_blur", on).apply()
     fun tr(c: Context, id: String, en: String) = if (isEn(c)) en else id
@@ -636,8 +639,8 @@ class MainActivity : Activity() {
         tvHdrTitle = TextView(this).apply { text = "✈ Abroad Log"; textSize = 19.5f; setTypeface(null, Typeface.BOLD); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
         hdr.addView(tvHdrTitle)
 
-        tvThemeBtn = TextView(this).apply { textSize = 12f; setTypeface(null, Typeface.BOLD); setPadding(dp(10), dp(5), dp(10), dp(5)); layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) }; press(this); setOnClickListener { val next = !Prefs.isLight(this); Prefs.setLight(this, next); backdrop.animateThemeTo(next); applyTheme(animate = true) } }
-        tvLangBtn = TextView(this).apply { textSize = 11.5f; setTypeface(null, Typeface.BOLD); setPadding(dp(10), dp(5), dp(10), dp(5)); layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) }; press(this); setOnClickListener { Prefs.setEn(this, !Prefs.isEn(this)); Thread { AbroadWidgetProvider.updateAll(this) }.start(); applyTexts(); refresh() } }
+        tvThemeBtn = TextView(this).apply { textSize = 12f; setTypeface(null, Typeface.BOLD); setPadding(dp(10), dp(5), dp(10), dp(5)); layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) }; press(this); setOnClickListener { Prefs.setThemeMode(this, (Prefs.themeMode(this) + 1) % 3); val next = Prefs.isLight(this); backdrop.animateThemeTo(next); applyTheme(animate = true) } }
+        tvLangBtn = TextView(this).apply { textSize = 11.5f; setTypeface(null, Typeface.BOLD); setPadding(dp(10), dp(5), dp(10), dp(5)); layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) }; press(this); setOnClickListener { Prefs.setLangMode(this, (Prefs.langMode(this) + 1) % 3); Thread { AbroadWidgetProvider.updateAll(this) }.start(); applyTexts(); refresh() } }
         tvPill = TextView(this).apply { textSize = 11.5f; setTypeface(null, Typeface.BOLD); setPadding(dp(10), dp(5), dp(10), dp(5)) }
         hdr.addView(tvThemeBtn); hdr.addView(tvLangBtn); hdr.addView(tvPill); root.addView(hdr)
 
@@ -731,7 +734,7 @@ class MainActivity : Activity() {
 
     private fun applyTexts() {
         val t = { id: String, en: String -> Prefs.tr(this, id, en) }
-        tvLangBtn.text = if (Prefs.isEn(this)) "EN" else "ID"
+        tvLangBtn.text = when (Prefs.langMode(this)) { 1 -> "ID"; 2 -> "EN"; else -> if (Prefs.isEn(this)) "A·EN" else "A·ID" }
         t1.text = t("Status Penerbangan & Izin", "Flight Status & Permissions")
         bNotif.text = t("Izin Notifikasi", "Allow Notifications"); bExact.text = t("Izin Alarm Tepat", "Allow Exact Alarms")
         t2.text = t("Koneksi TamperMonkey (127.0.0.1:8765)", "TamperMonkey Bridge (127.0.0.1:8765)")
@@ -756,7 +759,7 @@ class MainActivity : Activity() {
         val accentHex = if (light) "#0284C7" else "#5BB6D6"
         val secBtnBg = if (light) "#E2E8F0" else "#1F2733"
 
-        tvThemeBtn.text = if (light) "☀" else "🌙"
+        tvThemeBtn.text = when (Prefs.themeMode(this)) { 1 -> "🌙"; 2 -> "☀"; else -> if (light) "A☀" else "A🌙" }
         tvHdrTitle.setTextColor(Color.parseColor(accentHex))
         listOf(tvThemeBtn, tvLangBtn).forEach { it.setTextColor(Color.parseColor(accentHex)); it.background = box(cardHex, strokeHex, 99) }
         listOf(c1Card, c2Card, c3Card, c4Card).forEach { it.background = box(cardHex, strokeHex, 16) }
@@ -796,7 +799,8 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onResume() { super.onResume(); backdrop.startAnim(); h.post(tick) }
+    override fun onResume() { super.onResume(); backdrop.setThemeInstant(Prefs.isLight(this)); applyTexts(); applyTheme(false); backdrop.startAnim(); h.post(tick) }
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); val l = if (Prefs.themeMode(this) == 0) (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES else Prefs.isLight(this); backdrop.animateThemeTo(l); applyTexts(); applyTheme(true); Thread { AbroadWidgetProvider.updateAll(this) }.start() }
     override fun onPause() { super.onPause(); backdrop.stopAnim(); h.removeCallbacks(tick) }
     override fun onDestroy() { pulseAnim?.cancel(); super.onDestroy() }
 
@@ -829,7 +833,7 @@ class MainActivity : Activity() {
         }
         val ld = Prefs.getData(this); tvData.text = if (ld.isNotBlank()) ld else Prefs.tr(this, "Belum ada data API ditarik.", "No API data fetched yet.")
         tvDash.text = buildString {
-            append("${Prefs.tr(this@MainActivity, "Versi", "Version")}: v2.3.0 • Port: 127.0.0.1:8765\n")
+            append("${Prefs.tr(this@MainActivity, "Versi", "Version")}: v2.3.1 • Port: 127.0.0.1:8765\n")
             val modeTxt = if (now - Prefs.lastBrowserSync(this@MainActivity) < 180) Prefs.tr(this@MainActivity, "Browser Aktif (API Hemat)", "Browser Active (API Saver)") else "Standby"
             append("Mode : $modeTxt\n")
             if (Prefs.playerAt(this@MainActivity) > 0) append("TORN : ${Prefs.playerState(this@MainActivity)} ${Prefs.playerDest(this@MainActivity)}\n")
