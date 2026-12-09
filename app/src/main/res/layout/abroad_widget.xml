@@ -1,0 +1,54 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="10dp">
+    <ImageView
+        android:id="@+id/widget_icon"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:contentDescription="Plane"
+        android:src="@drawable/ic_plane"
+        android:tint="#5BB6D6" />
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Abroad Log Notifier"
+            android:textColor="#E8EBF0"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/widget_sub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Ketuk untuk buka"
+            android:textColor="#93A0B3"
+            android:textSize="12sp" />
+    </LinearLayout>
+    <Button
+        android:id="@+id/widget_refresh"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:background="@android:color/transparent"
+        android:text="↻"
+        android:textColor="#5BB6D6"
+        android:textSize="18sp" />
+</LinearLayout>
