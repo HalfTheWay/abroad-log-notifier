@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Abroad Purchase Log
 // @namespace    calvin.torn.abroadlog
-// @version      2.6.0
+// @version      2.6.1
 // @description  Mencatat riwayat beli & jual item di luar negeri dari log Torn API (digabung per penerbangan), lengkap dengan negara, quick travel, dan sinkronisasi penuh ke aplikasi Android Abroad Log Notifier.
 // @match        https://www.torn.com/*
 // @run-at       document-idle
@@ -26,7 +26,7 @@
   
   var LOG_BUY = 4201, LOG_SELL = 4211, LOG_DEP = 6000, LOG_ARR = 6003, HOME_ID = 1;
   var IDS_ALL = [LOG_BUY, LOG_SELL, LOG_DEP, LOG_ARR], IDS_FULL = [LOG_BUY, LOG_SELL, LOG_DEP], IDS_EXT = [LOG_SELL, LOG_DEP];
-  var VERSION = '2.6.0', API = 'https://api.torn.com/v2', PAGE = 100, MAX_PAGES = 300;
+  var VERSION = '2.6.1', API = 'https://api.torn.com/v2', PAGE = 100, MAX_PAGES = 300;
   var OVERLAP_DEEP = 72 * 3600, OVERLAP_QUICK = 15 * 60, DEEP_EVERY = 6 * 3600, RAW_KEEP = 7 * 86400, ITEM_TTL = 6 * 3600;
   var STALE_AUTO = 5 * 60, STALE_OPEN = 60, ROWS_STEP = 60, LONGPRESS = 450;
   var K = { key: 'abl_key', data: 'abl_data', meta: 'abl_meta', bucket: 'abl_b_', halt: 'abl_halt', lock: 'abl_lock', areas: 'abl_areas', areasAuto: 'abl_areas_auto', visit: 'abl_visit', items: 'abl_items', cfg: 'abl_cfg', travel: 'abl_travel', trips: 'abl_trips', bridged: 'abl_bridged' };
@@ -592,7 +592,7 @@
   }
   function bridgeSaveUrl(v) {
     var u = String(v || '').trim().replace(/\/+$/, '') || BRIDGE_DEFAULT;
-    if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d{2,5})?$/i.test(u)) { render(); setStatus(T('aBadUrl'), 'warn'); return; }
+    if (!/^http:\/\/(127\.0\.0\.1|localhost|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.\d{1,3}\.\d{1,3}\.\d{1,3})(:\d{2,5})?$/i.test(u)) { render(); setStatus(T('aBadUrl'), 'warn'); return; }
     S.cfg.bridgeUrl = u; saveCfg(); store.del(K.bridged); bridgeBackoff = 15; bridgeNextTry = 0; render(); setStatus(T('aSaved'), 'ok'); bridgeSync(); bridgePushState(true);
   }
   function bridgeSaveToken(v) {
