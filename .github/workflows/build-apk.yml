@@ -2,7 +2,11 @@ name: Build APK
 on:
   push:
     branches: [ main, master ]
+    paths-ignore: [ '**.md', 'torn-abroad-log.user.js' ]
   workflow_dispatch:
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:

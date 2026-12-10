@@ -1024,7 +1024,7 @@
     else if (act === 'savekey') testKey();
     else if (act === 'btest') bridgePing();
     else if (act === 'bphone') bridgePhoneTest();
-    else if (act === 'bsavetok') { var bt = S.root.getElementById('bridgeToken'), clean = String((bt && bt.value) || '').replace(/[s-]/g, '').toUpperCase(); if (!/^[A-Z0-9]{16,64}$/.test(clean)) { setStatus(T('aTokBad'), 'warn'); return; } bridgeSaveToken(clean); if (bt) bt.value = ''; bridgePing(); }
+    else if (act === 'bsavetok') { var bt = S.root.getElementById('bridgeToken'), clean = String((bt && bt.value) || '').replace(/[\s-]/g, '').toUpperCase(); if (!/^[A-Z0-9]{16,64}$/.test(clean)) { setStatus(T('aTokBad'), 'warn'); return; } bridgeSaveToken(clean); if (bt) bt.value = ''; bridgePing(); }
     else if (act === 'bdeltok') { if (confirm(T('aTokDelConfirm'))) { S.cfg.bridgeToken = ''; saveCfg(); store.del(K.bridged); S.bridgeStat = null; setStatus(T('aTokDeleted'), 'warn'); render(); } }
     else if (act === 'delkey') { if (confirm(T('delConfirm'))) { store.del(K.key); setStatus(T('keyDeleted'), 'warn'); render(); } }
     else if (act === 'full') { if (confirm(T('fullConfirm'))) runSync({ full: true }); }

@@ -45,7 +45,7 @@ object Prefs {
     fun setThemeMode(c: Context, m: Int) = sp(c).edit().putInt("theme_mode", m).apply()
     fun isLight(c: Context) = when (themeMode(c)) { 1 -> false; 2 -> true; else -> (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES }
     fun isBlur(c: Context) = sp(c).getBoolean("ui_blur", true)
-    fun isLan(c: Context) = sp(c).getBoolean("lan_mode", true)
+    fun isLan(c: Context) = sp(c).getBoolean("lan_mode", false)
     fun setLan(c: Context, on: Boolean) = sp(c).edit().putBoolean("lan_mode", on).apply()
     fun setBlur(c: Context, on: Boolean) = sp(c).edit().putBoolean("ui_blur", on).apply()
     fun tr(c: Context, id: String, en: String) = if (isEn(c)) en else id
@@ -189,10 +189,10 @@ object Notifier {
 object AlarmScheduler {
     const val ACT_LEAD = "com.abroadlog.notifier.LEAD"; const val ACT_LAND = "com.abroadlog.notifier.LAND"
     fun canExact(c: Context) = Build.VERSION.SDK_INT < 31 || (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
-    fun schedule(c: Context, s: FlightSchedule): Boolean {
+    @Synchronized fun schedule(c: Context, s: FlightSchedule, force: Boolean = false): Boolean {
         val now = System.currentTimeMillis() / 1000L; if (s.eta <= now) return false
         val ex = Prefs.getSched(c)
-        if (!s.demo && ex != null && !ex.demo && abs(ex.eta - s.eta) <= 3 && ex.dest == s.dest && ex.lead == s.lead) return true
+        if (!force && !s.demo && ex != null && !ex.demo && abs(ex.eta - s.eta) <= 3 && ex.dest.equals(s.dest, true) && ex.lead == s.lead && alarmExists(c)) return true
         cancel(c, updateWidget = false); Prefs.saveSched(c, s)
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager; val exact = canExact(c)
         val tLead = (s.eta - s.lead) * 1000L; val tLand = s.eta * 1000L
@@ -208,7 +208,11 @@ object AlarmScheduler {
         Prefs.clearSched(c); Notifier.cancel(c, Notifier.ID_LEAD); BridgeService.stopCountdown(c)
         if (updateWidget) Thread { AbroadWidgetProvider.updateAll(c) }.start()
     }
-    private fun setAl(am: AlarmManager, ex: Boolean, ms: Long, p: PendingIntent) = if (ex) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, p) else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, p)
+    private fun alarmExists(c: Context) = PendingIntent.getBroadcast(c, 2002, Intent(c, AlarmReceiver::class.java).apply { action = ACT_LAND }, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) != null
+    private fun setAl(am: AlarmManager, ex: Boolean, ms: Long, p: PendingIntent) {
+        try { if (ex) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, p) else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, p) }
+        catch (_: SecurityException) { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, p) }
+    }
     private fun pi(c: Context, act: String, req: Int, s: FlightSchedule?): PendingIntent {
         val i = Intent(c, AlarmReceiver::class.java).apply { action = act; if (s != null) { putExtra("eta", s.eta); putExtra("dest", s.dest); putExtra("lead", s.lead); putExtra("lang", s.lang); putExtra("demo", s.demo) } }
         return PendingIntent.getBroadcast(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -243,7 +247,11 @@ class AlarmReceiver : BroadcastReceiver() {
 }
 
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { if (i.action == Intent.ACTION_BOOT_COMPLETED && Prefs.isSrvOn(c)) BridgeService.start(c) }
+    override fun onReceive(c: Context, i: Intent) {
+        if (i.action != Intent.ACTION_BOOT_COMPLETED) return
+        Prefs.getSched(c)?.let { try { AlarmScheduler.schedule(c, it, force = true) } catch (_: Exception) {} }
+        if (Prefs.isSrvOn(c)) try { BridgeService.start(c) } catch (_: Exception) {}
+    }
 }
 
 class AbroadWidgetProvider : AppWidgetProvider() {
@@ -297,8 +305,13 @@ class HttpServer(private val ctx: Context) {
         if (run) return; run = true
         Thread {
             try {
-                ss = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName(if (Prefs.isLan(ctx)) "0.0.0.0" else "127.0.0.1"), 8765), 50) }
+                var tries = 0
+                while (run && ss == null) {
+                    try { ss = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName(if (Prefs.isLan(ctx)) "0.0.0.0" else "127.0.0.1"), 8765), 50) } }
+                    catch (e: BindException) { if (++tries >= 10) throw e; Thread.sleep(500) }
+                }
                 while (run) { val s = ss?.accept() ?: break; pool.execute { handle(s) } }
+                try { ss?.close() } catch (_: Exception) {}
             } catch (_: Exception) { run = false }
         }.start()
     }
@@ -435,8 +448,9 @@ class BridgeService : Service() {
     }
     override fun onCreate() {
         super.onCreate(); val n = Notifier.svcNotif(this)
-        if (Build.VERSION.SDK_INT >= 34) startForeground(Notifier.ID_SVC, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(Notifier.ID_SVC, n)
+        if (Build.VERSION.SDK_INT >= 34) startForeground(Notifier.ID_SVC, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(Notifier.ID_SVC, n)
         srv = HttpServer(this).apply { start() }; h.postDelayed(task, 3000L)
+        try { Prefs.getSched(this)?.takeIf { it.eta > System.currentTimeMillis() / 1000L }?.let { AlarmScheduler.schedule(this, it) } } catch (_: Exception) {}
     }
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         if (i?.action == ACT_CD_START) {
