@@ -60,8 +60,8 @@ android {
         applicationId = "com.abroadlog.notifier"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "2.5.0"
+        versionCode = 10
+        versionName = "2.6.0"
     }
     signingConfigs {
         if (file("release.p12").exists()) {

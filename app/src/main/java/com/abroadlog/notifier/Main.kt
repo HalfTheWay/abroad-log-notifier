@@ -45,6 +45,8 @@ object Prefs {
     fun setThemeMode(c: Context, m: Int) = sp(c).edit().putInt("theme_mode", m).apply()
     fun isLight(c: Context) = when (themeMode(c)) { 1 -> false; 2 -> true; else -> (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES }
     fun isBlur(c: Context) = sp(c).getBoolean("ui_blur", true)
+    fun isLan(c: Context) = sp(c).getBoolean("lan_mode", true)
+    fun setLan(c: Context, on: Boolean) = sp(c).edit().putBoolean("lan_mode", on).apply()
     fun setBlur(c: Context, on: Boolean) = sp(c).edit().putBoolean("ui_blur", on).apply()
     fun tr(c: Context, id: String, en: String) = if (isEn(c)) en else id
     fun normToken(t: String?) = (t ?: "").replace(Regex("[\\s-]"), "").uppercase()
@@ -282,6 +284,11 @@ class AbroadWidgetProvider : AppWidgetProvider() {
     }
 }
 
+fun localLanIps(): List<String> {
+    val out = mutableListOf<String>()
+    try { val en = NetworkInterface.getNetworkInterfaces() ?: return out; while (en.hasMoreElements()) { val i = en.nextElement(); if (!i.isUp || i.isLoopback) continue; val aa = i.inetAddresses; while (aa.hasMoreElements()) { val a = aa.nextElement(); if (a is Inet4Address) { val h = a.hostAddress ?: continue; if (h.startsWith("192.168.") || h.startsWith("10.") || h.startsWith("172.") || h.startsWith("100.")) out.add(h) } } } } catch (_: Exception) {}
+    return out
+}
 class HttpServer(private val ctx: Context) {
     @Volatile private var run = false
     private var ss: ServerSocket? = null
@@ -290,7 +297,7 @@ class HttpServer(private val ctx: Context) {
         if (run) return; run = true
         Thread {
             try {
-                ss = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 8765), 50) }
+                ss = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName(if (Prefs.isLan(ctx)) "0.0.0.0" else "127.0.0.1"), 8765), 50) }
                 while (run) { val s = ss?.accept() ?: break; pool.execute { handle(s) } }
             } catch (_: Exception) { run = false }
         }.start()
@@ -459,13 +466,14 @@ class BridgeService : Service() {
         if (i?.action == ACT_CD_START) {
             cdEta = i.getLongExtra("eta", 0L); cdDest = i.getStringExtra("dest") ?: ""; cdLang = i.getStringExtra("lang") ?: "id"; cdDemo = i.getBooleanExtra("demo", false)
             h.removeCallbacks(cdTask); if (cdEta > System.currentTimeMillis() / 1000L) h.postDelayed(cdTask, 1000L)
-        } else if (i?.action == ACT_CD_STOP) { h.removeCallbacks(cdTask); cdEta = 0L }
+        } else if (i?.action == ACT_CD_STOP) { h.removeCallbacks(cdTask); cdEta = 0L } else if (i?.action == ACT_RESTART) { srv?.stop(); srv = HttpServer(this).apply { start() } }
         return START_STICKY
     }
     override fun onDestroy() { h.removeCallbacks(task); h.removeCallbacks(cdTask); srv?.stop(); ex.shutdownNow(); super.onDestroy() }
     override fun onBind(i: Intent?): IBinder? = null
     companion object {
-        const val ACT_CD_START = "com.abroadlog.notifier.CD_START"; const val ACT_CD_STOP = "com.abroadlog.notifier.CD_STOP"
+        const val ACT_CD_START = "com.abroadlog.notifier.CD_START"; const val ACT_CD_STOP = "com.abroadlog.notifier.CD_STOP"; const val ACT_RESTART = "com.abroadlog.notifier.RESTART_SRV"
+        fun restartSrv(c: Context) { if (Prefs.isSrvOn(c)) try { c.startService(Intent(c, BridgeService::class.java).apply { action = ACT_RESTART }) } catch (_: Exception) {} }
         fun start(c: Context) = c.startForegroundService(Intent(c, BridgeService::class.java))
         fun stop(c: Context) = c.stopService(Intent(c, BridgeService::class.java))
         fun startCountdown(c: Context, eta: Long, dest: String, lang: String, demo: Boolean) { try { c.startForegroundService(Intent(c, BridgeService::class.java).apply { action = ACT_CD_START; putExtra("eta", eta); putExtra("dest", dest); putExtra("lang", lang); putExtra("demo", demo) }) } catch (_: Exception) {} }
@@ -614,7 +622,7 @@ class MainActivity : Activity() {
     private lateinit var tvHdrTitle: TextView; private lateinit var tvThemeBtn: TextView; private lateinit var tvLangBtn: TextView; private lateinit var tvPill: TextView
     private lateinit var c1Card: LinearLayout; private lateinit var c2Card: LinearLayout; private lateinit var c3Card: LinearLayout; private lateinit var c4Card: LinearLayout
     private lateinit var t1: TextView; private lateinit var t2: TextView; private lateinit var t3: TextView; private lateinit var t4: TextView
-    private lateinit var tvSch: TextView; private lateinit var tvPerm: TextView; private lateinit var tvTok: TextView; private lateinit var tvSrv: TextView
+    private lateinit var tvSch: TextView; private lateinit var tvPerm: TextView; private lateinit var tvTok: TextView; private lateinit var tvSrv: TextView; private lateinit var tvLanUrl: TextView; private lateinit var cbLan: CheckBox
     private lateinit var tvKeyHint: TextView; private lateinit var tvData: TextView; private lateinit var tvDash: TextView
     private lateinit var bCopy: Button; private lateinit var bReset: Button; private lateinit var bSrv: Button
     private lateinit var bNotif: Button; private lateinit var bExact: Button; private lateinit var bSaveKey: Button; private lateinit var bFetch: Button
@@ -674,6 +682,8 @@ class MainActivity : Activity() {
                 addView(bCopy); addView(bReset); addView(bSrv)
             })
             tvSrv = TextView(this@MainActivity).apply { textSize = 12f }; addView(tvSrv)
+            cbLan = CheckBox(this@MainActivity).apply { textSize = 12.5f; isChecked = Prefs.isLan(this@MainActivity); setOnCheckedChangeListener { _, on -> Prefs.setLan(this@MainActivity, on); BridgeService.restartSrv(this@MainActivity); refresh() } }; addView(cbLan)
+            tvLanUrl = TextView(this@MainActivity).apply { textSize = 12f; typeface = Typeface.MONOSPACE; setPadding(0, dp(2), 0, 0); setOnClickListener { val ip = localLanIps().firstOrNull() ?: return@setOnClickListener; val u = "http://$ip:8765"; (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Bridge URL", u)); Toast.makeText(this@MainActivity, Prefs.tr(this@MainActivity, "Alamat disalin: $u", "Copied: $u"), Toast.LENGTH_SHORT).show() } }; addView(tvLanUrl)
         }
         root.addView(c2Card)
 
@@ -787,7 +797,7 @@ class MainActivity : Activity() {
         t1.text = t("Status Penerbangan & Izin", "Flight Status & Permissions")
         bNotif.text = t("Izin Notifikasi", "Allow Notifications"); bExact.text = t("Izin Alarm Tepat", "Allow Exact Alarms")
         t2.text = t("Koneksi TamperMonkey (127.0.0.1:8765)", "TamperMonkey Bridge (127.0.0.1:8765)")
-        bCopy.text = t("Salin Token", "Copy Token"); bReset.text = t("Ganti", "Reset")
+        bCopy.text = t("Salin Token", "Copy Token"); bReset.text = t("Ganti", "Reset"); cbLan.text = t("Izinkan lintas device (Wi-Fi / Hotspot)", "Allow cross-device (Wi-Fi / Hotspot)")
         t3.text = t("Panggil Data Baru (Torn API v2)", "Fetch New Data (Torn API v2)")
         etKey.hint = t("Torn API Key (16 karakter)", "Torn API Key (16 chars)")
         cbAuto.text = t("Auto-cek 60 dtk (jeda saat browser aktif)", "Auto-check 60s (pauses when browser active)")
@@ -817,7 +827,7 @@ class MainActivity : Activity() {
         tvTok.setTextColor(Color.parseColor(if (light) "#059669" else "#3DDC84")); tvTok.background = box(inputHex, strokeHex, 10)
         etKey.setTextColor(Color.parseColor(textPri)); etKey.setHintTextColor(Color.parseColor(textSec))
         tvDash.setTextColor(Color.parseColor(textPri)); tvDash.background = box(inputHex, strokeHex, 10)
-        tvSrv.setTextColor(Color.parseColor(textSec)); tvData.setTextColor(Color.parseColor(textSec))
+        tvSrv.setTextColor(Color.parseColor(textSec)); tvData.setTextColor(Color.parseColor(textSec)); cbLan.setTextColor(Color.parseColor(textPri)); tvLanUrl.setTextColor(Color.parseColor(accentHex))
         cbAuto.setTextColor(Color.parseColor(textPri)); cbBlur.setTextColor(Color.parseColor(textPri))
         validateKeyInput()
         window.statusBarColor = Color.parseColor(bgHex); window.navigationBarColor = Color.parseColor(bgHex)
@@ -854,7 +864,7 @@ class MainActivity : Activity() {
         else if (!on) { pulseAnim?.cancel(); pulseAnim = null; tvPill.alpha = 1f }
         bSrv.text = if (on) Prefs.tr(this, "Matikan", "Stop") else Prefs.tr(this, "Nyalakan", "Start")
         tvTok.text = Prefs.fmtToken(Prefs.getToken(this))
-        tvSrv.text = "${Prefs.tr(this, "Ping script", "Script ping")}: ${fmtAgo(now, Prefs.lastPing(this))} • ${Prefs.tr(this, "Sinkron", "Sync")}: ${fmtAgo(now, Prefs.lastBrowserSync(this))}"
+        val ips = localLanIps(); tvLanUrl.text = if (!Prefs.isLan(this)) Prefs.tr(this, "Mode lokal saja (127.0.0.1:8765)", "Local only (127.0.0.1:8765)") else if (ips.isEmpty()) Prefs.tr(this, "Lintas device aktif • Hubungkan Wi-Fi/Hotspot", "Cross-device on • Connect Wi-Fi/Hotspot") else Prefs.tr(this, "Alamat lintas device: http://${ips.first()}:8765 (tap salin)", "Cross-device URL: http://${ips.first()}:8765 (tap to copy)"); tvSrv.text = "${Prefs.tr(this, "Ping script", "Script ping")}: ${fmtAgo(now, Prefs.lastPing(this))} • ${Prefs.tr(this, "Sinkron", "Sync")}: ${fmtAgo(now, Prefs.lastBrowserSync(this))}"
         val nOk = Notifier.canNotify(this); val eOk = AlarmScheduler.canExact(this)
         tvPerm.text = "${Prefs.tr(this, "Notifikasi", "Notifications")}: ${if (nOk) "OK" else Prefs.tr(this, "Belum", "Off")} • ${Prefs.tr(this, "Alarm Tepat", "Exact Alarm")}: ${if (eOk) "OK" else Prefs.tr(this, "Belum", "Off")}"
         tvPerm.setTextColor(Color.parseColor(if (nOk && eOk) (if (light) "#059669" else "#7BC47F") else "#D97706"))
@@ -874,7 +884,7 @@ class MainActivity : Activity() {
         val ld = Prefs.getData(this); tvData.text = if (ld.isNotBlank()) ld else Prefs.tr(this, "Belum ada data API ditarik.", "No API data fetched yet.")
         val wCity = Prefs.weatherCity(this); val wDesc = WeatherClient.describe(this, Prefs.weatherCode(this)); val wCc = Prefs.weatherCloud(this)
         tvDash.text = buildString {
-            append("${Prefs.tr(this@MainActivity, "Versi", "Version")}: v2.5.0 • Port: 127.0.0.1:8765\n")
+            append("${Prefs.tr(this@MainActivity, "Versi", "Version")}: v2.6.0 • Port: 127.0.0.1:8765\n")
             if (wCity.isNotBlank()) append("${Prefs.tr(this@MainActivity, "Cuaca", "Weather")}: $wCity • $wDesc ($wCc%)\n")
             val modeTxt = if (now - Prefs.lastBrowserSync(this@MainActivity) < 180) Prefs.tr(this@MainActivity, "Browser Aktif (API Hemat)", "Browser Active (API Saver)") else "Standby"
             append("Mode : $modeTxt\n")

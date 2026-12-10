@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Abroad Purchase Log
 // @namespace    calvin.torn.abroadlog
-// @version      2.5.0
+// @version      2.6.0
 // @description  Mencatat riwayat beli & jual item di luar negeri dari log Torn API (digabung per penerbangan), lengkap dengan negara, quick travel, dan sinkronisasi penuh ke aplikasi Android Abroad Log Notifier.
 // @match        https://www.torn.com/*
 // @run-at       document-idle
@@ -14,6 +14,7 @@
 // @connect      api.torn.com
 // @connect      127.0.0.1
 // @connect      localhost
+// @connect      *
 // ==/UserScript==
 
 (function () {
@@ -25,7 +26,7 @@
   
   var LOG_BUY = 4201, LOG_SELL = 4211, LOG_DEP = 6000, LOG_ARR = 6003, HOME_ID = 1;
   var IDS_ALL = [LOG_BUY, LOG_SELL, LOG_DEP, LOG_ARR], IDS_FULL = [LOG_BUY, LOG_SELL, LOG_DEP], IDS_EXT = [LOG_SELL, LOG_DEP];
-  var VERSION = '2.5.0', API = 'https://api.torn.com/v2', PAGE = 100, MAX_PAGES = 300;
+  var VERSION = '2.6.0', API = 'https://api.torn.com/v2', PAGE = 100, MAX_PAGES = 300;
   var OVERLAP_DEEP = 72 * 3600, OVERLAP_QUICK = 15 * 60, DEEP_EVERY = 6 * 3600, RAW_KEEP = 7 * 86400, ITEM_TTL = 6 * 3600;
   var STALE_AUTO = 5 * 60, STALE_OPEN = 60, ROWS_STEP = 60, LONGPRESS = 450;
   var K = { key: 'abl_key', data: 'abl_data', meta: 'abl_meta', bucket: 'abl_b_', halt: 'abl_halt', lock: 'abl_lock', areas: 'abl_areas', areasAuto: 'abl_areas_auto', visit: 'abl_visit', items: 'abl_items', cfg: 'abl_cfg', travel: 'abl_travel', trips: 'abl_trips', bridged: 'abl_bridged' };
@@ -68,7 +69,7 @@
       aHospTitle: 'TORN: Rumah Sakit Luar Negeri', aNewTxTitle: 'TORN: Transaksi Baru', aNewTxBody: '{n} transaksi luar negeri baru tercatat (total {t}).',
       aTest: 'Tes koneksi', aTestPhone: 'Tes notifikasi di HP', aApkBtn: 'Download APK Android', aTesting: 'Menghubungi aplikasi…', aConnected: 'Terhubung ke aplikasi.',
       aPhoneSent: 'Tes terkirim. Kunci layar atau pindah aplikasi: notifikasi muncul 5 detik lagi, mendarat 35 detik lagi.',
-      aSaved: 'Pengaturan aplikasi tersimpan.', aBadUrl: 'Alamat harus http://127.0.0.1:PORT atau http://localhost:PORT.', aErrConfig: 'Isi alamat dan token dulu.', aErrUnreach: 'Aplikasi tidak terjangkau. Pastikan server di aplikasi menyala dan alamat/port benar.', aErrTimeout: 'Aplikasi tidak menjawab (timeout).', aErrToken: 'Token salah. Salin ulang dari aplikasi.', aErrOther: 'Aplikasi menolak ({c}).',
+      aSaved: 'Pengaturan aplikasi tersimpan.', aBadUrl: 'Alamat harus http://127.0.0.1:PORT atau IP Wi-Fi lokal HP (mis. 192.168.x.x:PORT).', aErrConfig: 'Isi alamat dan token dulu.', aErrUnreach: 'Aplikasi tidak terjangkau. Pastikan server di aplikasi menyala dan alamat/port benar.', aErrTimeout: 'Aplikasi tidak menjawab (timeout).', aErrToken: 'Token salah. Salin ulang dari aplikasi.', aErrOther: 'Aplikasi menolak ({c}).',
       aLastOk: 'Terakhir: jadwal terkirim jam {t} (mendarat {e}).', aLastFail: 'Terakhir gagal jam {t}: {m}', aPingInfo: 'Aplikasi terhubung. Izin notifikasi: {n}, alarm tepat: {x}.', aYes: 'ya', aNo: 'belum',
       aWarnExact: 'Aplikasi belum diberi izin alarm tepat, jadi notifikasi bisa telat.', aWarnNotif: 'Aplikasi belum diberi izin notifikasi.', nHome: 'Torn City',
       sApi: 'API key', sLook: 'Tampilan', sDev: 'Perangkat lain', sBackup: 'Cadangan', sArea: 'Area → negara', sDiag: 'Diagnostik', hKeyOn: 'Tersimpan', hKeyOff: 'Belum diisi', hOn: 'Aktif', hOff: 'Mati', hAreas: '{n} area', hRecords: '{n} catatan',
@@ -105,7 +106,7 @@
       aHospTitle: 'TORN: Hospital Abroad', aNewTxTitle: 'TORN: New Transaction', aNewTxBody: '{n} new abroad transactions logged (total {t}).',
       aTest: 'Test connection', aTestPhone: 'Test phone notification', aApkBtn: 'Download Android APK', aTesting: 'Contacting app…', aConnected: 'Connected to the app.',
       aPhoneSent: 'Test sent: preview in 5s, landing in 35s.',
-      aSaved: 'App settings saved.', aBadUrl: 'Address must be http://127.0.0.1:PORT or http://localhost:PORT.', aErrConfig: 'Fill in address and token first.', aErrUnreach: "Can't reach the app.", aErrTimeout: 'App timed out.', aErrToken: 'Wrong token.', aErrOther: 'App refused ({c}).',
+      aSaved: 'App settings saved.', aBadUrl: 'Address must be http://127.0.0.1:PORT or phone LAN IP (e.g. 192.168.x.x:PORT).', aErrConfig: 'Fill in address and token first.', aErrUnreach: "Can't reach the app.", aErrTimeout: 'App timed out.', aErrToken: 'Wrong token.', aErrOther: 'App refused ({c}).',
       aLastOk: 'Last: sent at {t} (landing {e}).', aLastFail: 'Last failed at {t}: {m}', aPingInfo: 'Connected. Notifications: {n}, exact alarm: {x}.', aYes: 'yes', aNo: 'not yet',
       aWarnExact: 'Exact-alarm permission missing.', aWarnNotif: 'Notification permission missing.', nHome: 'Torn City',
       sApi: 'API key', sLook: 'Display', sDev: 'Other devices', sBackup: 'Backup', sArea: 'Area → country', sDiag: 'Diagnostics', hKeyOn: 'Saved', hKeyOff: 'Not set', hOn: 'On', hOff: 'Off', hAreas: '{n} areas', hRecords: '{n} records',
@@ -512,7 +513,7 @@
   function notifyDest(t) { var m = /^\s*traveling\s+from\s+(.+?)\s+to\s+(.+?)\s*$/i.exec(t && t.desc || ''); if (!m) return ''; return /^torn(\s+city)?$/i.test(m[2].trim()) ? T('nHome') : m[2].trim(); }
   
   var BRIDGE_DEFAULT = 'http://127.0.0.1:8765', bridgeBusy = false, bridgeNextTry = 0, bridgeBackoff = 15, bridgeStateAt = 0, bridgeStateSig = '', bridgeHospSig = '';
-  function bridgeBase() { var u = String(S.cfg.bridgeUrl || BRIDGE_DEFAULT).trim().replace(/\/+$/, ''); return /^http:\/\/(127\.0\.0\.1|localhost)(:\d{2,5})?$/i.test(u) ? u : ''; }
+  function bridgeBase() { var u = String(S.cfg.bridgeUrl || BRIDGE_DEFAULT).trim().replace(/\/+$/, ''); return /^http:\/\/(127\.0\.0\.1|localhost|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.\d{1,3}\.\d{1,3}\.\d{1,3})(:\d{2,5})?$/i.test(u) ? u : ''; }
   function bridgeReady() { return !!(S.cfg.bridge && S.cfg.bridgeToken && bridgeBase()); }
   function bridgeLeadSec() { var l = Number(S.cfg.bridgeLead); return [30, 60, 120, 300].indexOf(l) >= 0 ? l : 30; }
   function bridgeReq(method, path, payload, cb) {
