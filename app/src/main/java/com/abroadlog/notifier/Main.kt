@@ -134,9 +134,11 @@ object Notifier {
     const val CH_ALERT = "abroad_ch_alert_v1"
     const val ID_SVC = 1001; const val ID_LEAD = 3001; const val ID_LAND = 3002
 
-    private fun planeBmp(c: Context): Bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).apply {
+    @Volatile private var cachedPlaneBmp: Bitmap? = null
+    private fun planeBmp(c: Context): Bitmap = cachedPlaneBmp ?: Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).apply {
         val cv = Canvas(this); cv.drawColor(Color.parseColor("#181E27"))
         c.getDrawable(R.drawable.ic_plane)?.let { d -> d.setTint(Color.parseColor("#5BB6D6")); d.setBounds(24, 24, 104, 104); d.draw(cv) }
+        cachedPlaneBmp = this
     }
     private fun makeCh(nm: NotificationManager, id: String, name: String, rawRes: Int, pkg: String) {
         if (nm.getNotificationChannel(id) != null) return
@@ -315,7 +317,7 @@ class HttpServer(private val ctx: Context) {
             } catch (_: Exception) { run = false }
         }.start()
     }
-    fun stop() { run = false; try { ss?.close() } catch (_: Exception) {}; ss = null }
+    fun stop() { run = false; try { ss?.close() } catch (_: Exception) {}; ss = null; pool.shutdownNow() }
     private fun handle(sock: Socket) = sock.use { s ->
         s.soTimeout = 5000; val inp = BufferedInputStream(s.getInputStream())
         val req = readLine(inp)?.split(" ") ?: return; if (req.size < 2) return
@@ -404,7 +406,7 @@ object TornClient {
             val kind = when { state.equals("traveling", true) -> "fly"; state.equals("abroad", true) || (dest.isNotBlank() && !dest.equals("Torn", true) && eta <= now) -> "abroad"; else -> "home" }
             Prefs.setPlayer(c, kind, state, dest, desc)
             val lang = if (Prefs.isEn(c)) "en" else "id"
-            if (kind == "fly" && eta > now) AlarmScheduler.schedule(c, FlightSchedule(eta, dest, 30, lang, false, "torn-api"))
+            if (kind == "fly" && eta > now) AlarmScheduler.schedule(c, FlightSchedule(eta, dest, Prefs.getSched(c)?.lead ?: 30, lang, false, "torn-api"))
             if (kind == "abroad" && state.equals("hospital", true)) {
                 val hKey = "h:${dest}:${now / 1800}"; val seenH = Prefs.seenLogs(c)
                 if (seenH.add(hKey)) { Prefs.saveLogs(c, seenH); Notifier.show(c, 4500, Prefs.tr(c, "TORN: Rumah Sakit Luar Negeri", "TORN: Hospital Abroad"), "$dest • $desc", Notifier.CH_ALERT) }
@@ -477,7 +479,7 @@ class PartialMaskMethod : TransformationMethod {
         override fun get(index: Int): Char = try { if (index in 0 until source.length) { if (index < 3) source[index] else '•' } else '•' } catch (_: IndexOutOfBoundsException) { '•' }
         override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
             val len = source.length; val s = startIndex.coerceIn(0, len); val e = endIndex.coerceIn(s, len)
-            return StringBuilder(e - s).apply { for (i in s until e) append(get(i)) }
+            val sb = StringBuilder(e - s); for (i in s until e) sb.append(get(i)); return sb.toString()
         }
         override fun getChars(start: Int, end: Int, dest: CharArray, destoff: Int) {
             val len = source.length; val s = start.coerceIn(0, len); val e = end.coerceIn(s, len)
@@ -689,6 +691,7 @@ class MainActivity : Activity() {
                 textSize = 14f; isSingleLine = true; privateImeOptions = "nm"; isSaveEnabled = false
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 transformationMethod = PartialMaskMethod(); setText(Prefs.getKey(this@MainActivity)); setPadding(dp(11), dp(10), dp(11), dp(10))
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
@@ -843,7 +846,7 @@ class MainActivity : Activity() {
         ex.execute { if (WeatherClient.refreshIfNeeded(this@MainActivity)) h.post { backdrop.syncWeather(); refresh() } }
     }
     override fun onPause() { super.onPause(); backdrop.stopAnim(); h.removeCallbacks(tick) }
-    override fun onDestroy() { pulseAnim?.cancel(); super.onDestroy() }
+    override fun onDestroy() { pulseAnim?.cancel(); ex.shutdownNow(); super.onDestroy() }
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val l = if (Prefs.themeMode(this) == 0) (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES else Prefs.isLight(this)
