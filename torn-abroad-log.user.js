@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Abroad Purchase Log
 // @namespace    calvin.torn.abroadlog
-// @version      2.4.0
+// @version      2.5.0
 // @description  Mencatat riwayat beli & jual item di luar negeri dari log Torn API (digabung per penerbangan), lengkap dengan negara, quick travel, dan sinkronisasi penuh ke aplikasi Android Abroad Log Notifier.
 // @match        https://www.torn.com/*
 // @run-at       document-idle
@@ -25,7 +25,7 @@
   
   var LOG_BUY = 4201, LOG_SELL = 4211, LOG_DEP = 6000, LOG_ARR = 6003, HOME_ID = 1;
   var IDS_ALL = [LOG_BUY, LOG_SELL, LOG_DEP, LOG_ARR], IDS_FULL = [LOG_BUY, LOG_SELL, LOG_DEP], IDS_EXT = [LOG_SELL, LOG_DEP];
-  var VERSION = '2.4.0', API = 'https://api.torn.com/v2', PAGE = 100, MAX_PAGES = 300;
+  var VERSION = '2.5.0', API = 'https://api.torn.com/v2', PAGE = 100, MAX_PAGES = 300;
   var OVERLAP_DEEP = 72 * 3600, OVERLAP_QUICK = 15 * 60, DEEP_EVERY = 6 * 3600, RAW_KEEP = 7 * 86400, ITEM_TTL = 6 * 3600;
   var STALE_AUTO = 5 * 60, STALE_OPEN = 60, ROWS_STEP = 60, LONGPRESS = 450;
   var K = { key: 'abl_key', data: 'abl_data', meta: 'abl_meta', bucket: 'abl_b_', halt: 'abl_halt', lock: 'abl_lock', areas: 'abl_areas', areasAuto: 'abl_areas_auto', visit: 'abl_visit', items: 'abl_items', cfg: 'abl_cfg', travel: 'abl_travel', trips: 'abl_trips', bridged: 'abl_bridged' };
@@ -62,7 +62,7 @@
       sumSpent: 'Total belanja', sumSold: 'Total penjualan', sumQtyBuy: 'Jumlah item dibeli', sumQtySell: 'Jumlah item dijual', sumTx: 'Jumlah transaksi', sumAvg: 'Rata-rata per item', sumUnread: '+{n} tak terbaca', itemMarket: ' · nilai pasar {m}', itemBuy: '{q} pcs · rata-rata {a} · {n}x beli{d}', itemSell: 'Jual {q} pcs · rata-rata {a} · {n}x · total {t}', sumNote: 'Nilai pasar adalah market value dari Torn, bukan harga jual aktual dan sebelum biaya jual.',
       sAndroid: 'Aplikasi Android',
       aIntro: 'Kirim waktu mendarat dan data status ke aplikasi Abroad Log Notifier di HP/tablet ini. Alarm dipasang langsung oleh sistem Android sehingga tetap tepat waktu walau tab ditutup. Script hanya menghubungi alamat lokal (127.0.0.1), tanpa mengirim key Torn.',
-      aChk: 'Kirim jadwal & sinkron ke aplikasi Android', aUrlLabel: 'Alamat aplikasi', aTokenLabel: 'Token (dari aplikasi)', aUrlPh: 'http://127.0.0.1:8765', aTokenPh: 'Tempel token dari aplikasi',
+      aChk: 'Kirim jadwal & sinkron ke aplikasi Android', aUrlLabel: 'Alamat aplikasi', aTokenLabel: 'Token (dari aplikasi)', aUrlPh: 'http://127.0.0.1:8765', aTokenPh: 'Tempel token dari aplikasi', aTokenNew: 'Tempel token baru untuk mengganti', aSaveTok: 'Simpan Token', aDelTok: 'Hapus token', aTokDelConfirm: 'Hapus token aplikasi Android?', aTokDeleted: 'Token dihapus.', aTokBad: 'Token minimal 16 karakter huruf/angka.',
       aLeadLabel: 'Pengingat sebelum mendarat', aLead30: '30 dtk', aLead60: '1 mnt', aLead120: '2 mnt', aLead300: '5 mnt',
       aHospChk: 'Notif saat masuk rumah sakit luar negeri', aNewTxChk: 'Notif saat ada transaksi luar negeri baru',
       aHospTitle: 'TORN: Rumah Sakit Luar Negeri', aNewTxTitle: 'TORN: Transaksi Baru', aNewTxBody: '{n} transaksi luar negeri baru tercatat (total {t}).',
@@ -99,7 +99,7 @@
       sumSpent: 'Total spent', sumSold: 'Total sold', sumQtyBuy: 'Items bought', sumQtySell: 'Items sold', sumTx: 'Transactions', sumAvg: 'Average per item', sumUnread: '+{n} unread', itemMarket: ' · market value {m}', itemBuy: '{q} pcs · avg {a} · bought {n}x{d}', itemSell: 'Sold {q} pcs · avg {a} · {n}x · total {t}', sumNote: "Market value is Torn's market value before selling fees.",
       sAndroid: 'Android app',
       aIntro: 'Send landing times and status to the Abroad Log Notifier Android app on this device. System alarms fire accurately even if the tab is closed.',
-      aChk: 'Send landing schedule & sync to Android app', aUrlLabel: 'App address', aTokenLabel: 'Token (from app)', aUrlPh: 'http://127.0.0.1:8765', aTokenPh: 'Paste token from app',
+      aChk: 'Send landing schedule & sync to Android app', aUrlLabel: 'App address', aTokenLabel: 'Token (from app)', aUrlPh: 'http://127.0.0.1:8765', aTokenPh: 'Paste token from app', aTokenNew: 'Paste a new token to replace it', aSaveTok: 'Save Token', aDelTok: 'Delete token', aTokDelConfirm: 'Delete Android app token?', aTokDeleted: 'Token deleted.', aTokBad: 'Token must be at least 16 letters/digits.',
       aLeadLabel: 'Reminder before landing', aLead30: '30 s', aLead60: '1 min', aLead120: '2 min', aLead300: '5 min',
       aHospChk: 'Notify when hospitalized abroad', aNewTxChk: 'Notify on new abroad transactions',
       aHospTitle: 'TORN: Hospital Abroad', aNewTxTitle: 'TORN: New Transaction', aNewTxBody: '{n} new abroad transactions logged (total {t}).',
@@ -838,7 +838,7 @@
     if (!S.root) return; S.renderLater = false;
     var tabs = S.root.querySelectorAll('.tab'); for (var i = 0; i < tabs.length; i++) { var on = tabs[i].getAttribute('data-tab') === S.tab; tabs[i].classList.toggle('on', on); tabs[i].setAttribute('aria-selected', on ? 'true' : 'false'); }
     paintFbar();
-    var top = S.body.scrollTop, keep = {}; ['keyInput', 'impText'].forEach(function (id) { var e = S.root.getElementById(id); if (e && e.value) keep[id] = e.value; });
+    var top = S.body.scrollTop, keep = {}; ['keyInput', 'impText', 'bridgeToken'].forEach(function (id) { var e = S.root.getElementById(id); if (e && e.value) keep[id] = e.value; });
     S.body.innerHTML = S.tab === 'log' ? viewLog() : S.tab === 'sum' ? viewSum() : viewSet();
     Object.keys(keep).forEach(function (id) { var e = S.root.getElementById(id); if (e) e.value = keep[id]; });
     S.body.scrollTop = top; if (!S.busy) idleStatus(); fitMq();
@@ -984,7 +984,7 @@
       '<label class="chk"><input type="checkbox" id="bridgeHospChk"' + (S.cfg.bridgeHosp !== false ? ' checked' : '') + '> ' + T('aHospChk') + '</label>' +
       '<label class="chk"><input type="checkbox" id="bridgeNewTxChk"' + (S.cfg.bridgeNewTx !== false ? ' checked' : '') + '> ' + T('aNewTxChk') + '</label>' +
       '<div class="fld"><input type="text" id="bridgeUrl" name="abl-bridge-url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="' + T('aUrlLabel') + '" placeholder="' + T('aUrlPh') + '" value="' + esc(S.cfg.bridgeUrl || '') + '"></div>' +
-      '<div class="fld"><input type="text" id="bridgeToken" name="abl-bridge-token" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="' + T('aTokenLabel') + '" placeholder="' + (S.cfg.bridgeToken ? '••••••••••' : T('aTokenPh')) + '"></div>' +
+      '<div class="fld"><input type="text" id="bridgeToken" name="abl-bridge-token" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-label="' + T('aTokenLabel') + '" placeholder="' + (S.cfg.bridgeToken ? T('aTokenNew') : T('aTokenPh')) + '"></div><div class="btns"><button class="btn pri" data-act="bsavetok">' + T('aSaveTok') + '</button>' + (S.cfg.bridgeToken ? '<button class="btn bad" data-act="bdeltok">' + T('aDelTok') + '</button>' : '') + '</div>' +
       '<div class="btns"><button class="btn" data-act="btest">' + T('aTest') + '</button><button class="btn" data-act="bphone">' + T('aTestPhone') + '</button></div>' +
       (bInfo ? '<p>' + esc(bInfo) + '</p>' : ''));
       
@@ -1023,6 +1023,8 @@
     else if (act === 'savekey') testKey();
     else if (act === 'btest') bridgePing();
     else if (act === 'bphone') bridgePhoneTest();
+    else if (act === 'bsavetok') { var bt = S.root.getElementById('bridgeToken'), clean = String((bt && bt.value) || '').replace(/[s-]/g, '').toUpperCase(); if (!/^[A-Z0-9]{16,64}$/.test(clean)) { setStatus(T('aTokBad'), 'warn'); return; } bridgeSaveToken(clean); if (bt) bt.value = ''; bridgePing(); }
+    else if (act === 'bdeltok') { if (confirm(T('aTokDelConfirm'))) { S.cfg.bridgeToken = ''; saveCfg(); store.del(K.bridged); S.bridgeStat = null; setStatus(T('aTokDeleted'), 'warn'); render(); } }
     else if (act === 'delkey') { if (confirm(T('delConfirm'))) { store.del(K.key); setStatus(T('keyDeleted'), 'warn'); render(); } }
     else if (act === 'full') { if (confirm(T('fullConfirm'))) runSync({ full: true }); }
     else if (act === 'reparse') reparse();
@@ -1043,7 +1045,6 @@
     else if (t.id === 'bridgeHospChk') { S.cfg.bridgeHosp = !!t.checked; saveCfg(); }
     else if (t.id === 'bridgeNewTxChk') { S.cfg.bridgeNewTx = !!t.checked; saveCfg(); }
     else if (t.id === 'bridgeUrl') bridgeSaveUrl(t.value);
-    else if (t.id === 'bridgeToken') { if (t.value.trim()) bridgeSaveToken(t.value); }
     else if (t.id === 'fileIn' && t.files && t.files[0]) { var rd = new FileReader(); rd.onload = function () { importJson(String(rd.result)); }; rd.onerror = function () { setStatus(T('fileFail'), 'bad'); }; rd.readAsText(t.files[0]); }
   }
   
