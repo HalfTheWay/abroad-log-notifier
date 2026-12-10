@@ -474,9 +474,15 @@ class BridgeService : Service() {
 class PartialMaskMethod : TransformationMethod {
     override fun getTransformation(source: CharSequence, view: View): CharSequence = object : CharSequence, GetChars {
         override val length: Int get() = source.length
-        override fun get(index: Int): Char = if (index < 3) source[index] else '•'
-        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = StringBuilder(endIndex - startIndex).apply { for (i in startIndex until endIndex) append(get(i)) }
-        override fun getChars(start: Int, end: Int, dest: CharArray, destoff: Int) { for (i in start until end) dest[destoff + (i - start)] = get(i) }
+        override fun get(index: Int): Char = try { if (index in 0 until source.length) { if (index < 3) source[index] else '•' } else '•' } catch (_: IndexOutOfBoundsException) { '•' }
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
+            val len = source.length; val s = startIndex.coerceIn(0, len); val e = endIndex.coerceIn(s, len)
+            return StringBuilder(e - s).apply { for (i in s until e) append(get(i)) }
+        }
+        override fun getChars(start: Int, end: Int, dest: CharArray, destoff: Int) {
+            val len = source.length; val s = start.coerceIn(0, len); val e = end.coerceIn(s, len)
+            for (i in s until e) { val idx = destoff + (i - s); if (idx in dest.indices) dest[idx] = get(i) }
+        }
         override fun toString(): String = subSequence(0, length).toString()
     }
     override fun onFocusChanged(v: View?, s: CharSequence?, f: Boolean, d: Int, r: Rect?) {}
