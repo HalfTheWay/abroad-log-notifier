@@ -328,7 +328,6 @@ class HttpServer(private val ctx: Context) {
                 Prefs.setBrowserSync(ctx, now)
                 val j = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
                 Prefs.setPlayer(ctx, j.optString("kind", "unk"), j.optString("state", "-"), j.optString("dest", ""), j.optString("desc", ""))
-                j.optJSONArray("recentLogs")?.let { if (it.length() > 0) Prefs.setRecentLogs(ctx, it.toString()) }
                 replyJson(s, 200, JSONObject().put("ok", true))
                 pool.execute { AbroadWidgetProvider.updateAll(ctx) }
             }
@@ -337,16 +336,13 @@ class HttpServer(private val ctx: Context) {
                 val j = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
                 val id = j.optString("id", "").trim()
                 val title = j.optString("title", "Abroad Log"); val msgBody = j.optString("body", "")
+                val isAlert = id.startsWith("hosp-") || title.contains("Hospital", true) || title.contains("Rumah Sakit", true)
+                if (!isAlert) { replyJson(s, 200, JSONObject().put("ok", true).put("ignored", true)); return }
                 val seen = Prefs.seenLogs(ctx)
                 if (id.isNotEmpty() && !seen.add("n:$id")) { replyJson(s, 200, JSONObject().put("ok", true).put("dedup", true)); return }
                 if (id.isNotEmpty()) Prefs.saveLogs(ctx, seen)
-                val ch = when {
-                    id.startsWith("hosp-") || title.contains("Hospital", true) || title.contains("Rumah Sakit", true) -> Notifier.CH_ALERT
-                    title.contains("Jual", true) || title.contains("Sale", true) -> Notifier.CH_SELL
-                    else -> Notifier.CH_BUY
-                }
                 replyJson(s, 200, JSONObject().put("ok", true))
-                pool.execute { Notifier.show(ctx, (System.currentTimeMillis() % 80000).toInt() + 6000, title, msgBody, ch) }
+                pool.execute { Notifier.show(ctx, (System.currentTimeMillis() % 80000).toInt() + 6000, title, msgBody, Notifier.CH_ALERT) }
             }
             else -> replyJson(s, 404, JSONObject().put("ok", false).put("error", "not_found"))
         }
@@ -383,8 +379,7 @@ object TornClient {
             val enc = URLEncoder.encode(key, "UTF-8")
             val basic = get("https://api.torn.com/v2/user/basic?key=$enc&comment=AbroadLogApp")
             val travel = get("https://api.torn.com/v2/user/travel?key=$enc&comment=AbroadLogApp")
-            val log = get("https://api.torn.com/v2/user/log?log=4201,4211&limit=10&sort=desc&key=$enc&comment=AbroadLogApp")
-            for (r in listOf(basic, travel, log)) r.optJSONObject("error")?.let {
+            for (r in listOf(basic, travel)) r.optJSONObject("error")?.let {
                 if (it.optInt("code") in listOf(1, 2, 10, 18)) { Prefs.setAuto(c, false); Prefs.setKeyVerified(c, false) }
                 return "Torn API Error ${it.optInt("code")}: ${it.optString("error")}".also { m -> Prefs.setData(c, m) }
             }
@@ -401,28 +396,9 @@ object TornClient {
                 val hKey = "h:${dest}:${now / 1800}"; val seenH = Prefs.seenLogs(c)
                 if (seenH.add(hKey)) { Prefs.saveLogs(c, seenH); Notifier.show(c, 4500, Prefs.tr(c, "TORN: Rumah Sakit Luar Negeri", "TORN: Hospital Abroad"), "$dest • $desc", Notifier.CH_ALERT) }
             }
-            val seen = Prefs.seenLogs(c); val first = Prefs.isFirstRun(c); var baru = 0
-            val raw = log.opt("log"); val list = mutableListOf<JSONObject>()
-            if (raw is JSONArray) for (i in 0 until raw.length()) raw.optJSONObject(i)?.let { list.add(it) }
-            else if (raw is JSONObject) raw.keys().forEach { k -> raw.optJSONObject(k)?.let { if (!it.has("id")) it.put("id", k); list.add(it) } }
-            val recent = JSONArray()
-            for (e in list) {
-                val ts = e.optLong("timestamp", 0L); val id = e.optString("id", "").ifBlank { "$ts-${e.optJSONObject("data")}" }
-                val sell = e.optJSONObject("details")?.optInt("id") == 4211; val d = e.optJSONObject("data")
-                val qty = d?.optInt("quantity", d.optInt("qty", 0)) ?: 0; val tot = d?.optLong("cost_total", d.optLong("total", -1L)) ?: -1L
-                val verb = if (sell) Prefs.tr(c, "Jual", "Sell") else Prefs.tr(c, "Beli", "Buy")
-                if (recent.length() < 5) recent.put(JSONObject().put("t", ts).put("k", if (sell) "s" else "b").put("text", "$verb${if (qty > 0) " ${qty}x" else ""}").put("total", tot))
-                if (seen.add(id) && !first) {
-                    baru++
-                    val ttl = if (sell) Prefs.tr(c, "TORN: Penjualan Luar Negeri", "TORN: Abroad Sale") else Prefs.tr(c, "TORN: Pembelian Luar Negeri", "TORN: Abroad Purchase")
-                    val body = "${Prefs.tr(c, "Transaksi baru", "New transaction")}${if (qty > 0) " (${qty}x)" else ""}${if (tot >= 0) " • $${String.format(Locale.US, "%,d", tot)}" else ""}"
-                    Notifier.show(c, (System.currentTimeMillis() % 90000).toInt() + 4000, ttl, body, if (sell) Notifier.CH_SELL else Notifier.CH_BUY)
-                }
-            }
-            if (recent.length() > 0) Prefs.setRecentLogs(c, recent.toString())
-            Prefs.saveLogs(c, seen); if (first) Prefs.setFirstRun(c, false); AbroadWidgetProvider.updateAll(c)
+            AbroadWidgetProvider.updateAll(c)
             val clk = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-            "${Prefs.tr(c, "Sinkron", "Synced")} $clk • $state${if (dest.isNotBlank()) " ($dest)" else ""}${if (baru > 0) " • $baru ${Prefs.tr(c, "transaksi baru!", "new!")}" else ""}".also { Prefs.setData(c, it) }
+            "${Prefs.tr(c, "Sinkron", "Synced")} $clk • $state${if (dest.isNotBlank()) " ($dest)" else ""}".also { Prefs.setData(c, it) }
         } catch (e: Exception) { "${Prefs.tr(c, "Gagal", "Failed")}: ${e.message}".also { Prefs.setData(c, it) } }
     }
     private fun get(u: String): JSONObject {
@@ -889,15 +865,6 @@ class MainActivity : Activity() {
             val modeTxt = if (now - Prefs.lastBrowserSync(this@MainActivity) < 180) Prefs.tr(this@MainActivity, "Browser Aktif (API Hemat)", "Browser Active (API Saver)") else "Standby"
             append("Mode : $modeTxt\n")
             if (Prefs.playerAt(this@MainActivity) > 0) append("TORN : ${Prefs.playerState(this@MainActivity)} ${Prefs.playerDest(this@MainActivity)}\n")
-            append("\n${Prefs.tr(this@MainActivity, "Transaksi Abroad Terbaru:", "Latest Abroad Transactions:")}\n")
-            val arr = try { JSONArray(Prefs.getRecentLogs(this@MainActivity)) } catch (_: Exception) { JSONArray() }
-            if (arr.length() == 0) append("- ${Prefs.tr(this@MainActivity, "Belum ada transaksi", "No transactions yet")}\n")
-            else for (i in 0 until arr.length().coerceAtMost(5)) {
-                val o = arr.optJSONObject(i) ?: continue
-                val tStr = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(o.optLong("t", 0L) * 1000L))
-                val tot = o.optLong("total", -1L)
-                append("• $tStr ${o.optString("text", "")}${if (tot >= 0) " ($${String.format(Locale.US, "%,d", tot)})" else ""}\n")
-            }
         }.trimEnd()
     }
 }
