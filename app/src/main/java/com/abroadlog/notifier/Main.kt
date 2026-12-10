@@ -639,8 +639,8 @@ class MainActivity : Activity() {
         tvHdrTitle = TextView(this).apply { text = "✈ Abroad Log"; textSize = 19.5f; setTypeface(null, Typeface.BOLD); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
         hdr.addView(tvHdrTitle)
 
-        tvThemeBtn = TextView(this).apply { textSize = 12f; setTypeface(null, Typeface.BOLD); setPadding(dp(10), dp(5), dp(10), dp(5)); layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) }; press(this); setOnClickListener { Prefs.setThemeMode(this, (Prefs.themeMode(this) + 1) % 3); val next = Prefs.isLight(this); backdrop.animateThemeTo(next); applyTheme(animate = true) } }
-        tvLangBtn = TextView(this).apply { textSize = 11.5f; setTypeface(null, Typeface.BOLD); setPadding(dp(10), dp(5), dp(10), dp(5)); layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) }; press(this); setOnClickListener { Prefs.setLangMode(this, (Prefs.langMode(this) + 1) % 3); Thread { AbroadWidgetProvider.updateAll(this) }.start(); applyTexts(); refresh() } }
+        tvThemeBtn = TextView(this).apply { textSize = 12f; setTypeface(null, Typeface.BOLD); setPadding(dp(10), dp(5), dp(10), dp(5)); layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) }; press(this); setOnClickListener { Prefs.setThemeMode(this@MainActivity, (Prefs.themeMode(this@MainActivity) + 1) % 3); val next = Prefs.isLight(this@MainActivity); backdrop.animateThemeTo(next); applyTheme(animate = true) } }
+        tvLangBtn = TextView(this).apply { textSize = 11.5f; setTypeface(null, Typeface.BOLD); setPadding(dp(10), dp(5), dp(10), dp(5)); layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) }; press(this); setOnClickListener { Prefs.setLangMode(this@MainActivity, (Prefs.langMode(this@MainActivity) + 1) % 3); Thread { AbroadWidgetProvider.updateAll(this@MainActivity) }.start(); applyTexts(); refresh() } }
         tvPill = TextView(this).apply { textSize = 11.5f; setTypeface(null, Typeface.BOLD); setPadding(dp(10), dp(5), dp(10), dp(5)) }
         hdr.addView(tvThemeBtn); hdr.addView(tvLangBtn); hdr.addView(tvPill); root.addView(hdr)
 
@@ -734,7 +734,7 @@ class MainActivity : Activity() {
 
     private fun applyTexts() {
         val t = { id: String, en: String -> Prefs.tr(this, id, en) }
-        tvLangBtn.text = when (Prefs.langMode(this)) { 1 -> "ID"; 2 -> "EN"; else -> if (Prefs.isEn(this)) "A·EN" else "A·ID" }
+        tvLangBtn.text = when (Prefs.langMode(this@MainActivity)) { 1 -> "ID"; 2 -> "EN"; else -> if (Prefs.isEn(this)) "A·EN" else "A·ID" }
         t1.text = t("Status Penerbangan & Izin", "Flight Status & Permissions")
         bNotif.text = t("Izin Notifikasi", "Allow Notifications"); bExact.text = t("Izin Alarm Tepat", "Allow Exact Alarms")
         t2.text = t("Koneksi TamperMonkey (127.0.0.1:8765)", "TamperMonkey Bridge (127.0.0.1:8765)")
@@ -759,7 +759,7 @@ class MainActivity : Activity() {
         val accentHex = if (light) "#0284C7" else "#5BB6D6"
         val secBtnBg = if (light) "#E2E8F0" else "#1F2733"
 
-        tvThemeBtn.text = when (Prefs.themeMode(this)) { 1 -> "🌙"; 2 -> "☀"; else -> if (light) "A☀" else "A🌙" }
+        tvThemeBtn.text = when (Prefs.themeMode(this@MainActivity)) { 1 -> "🌙"; 2 -> "☀"; else -> if (light) "A☀" else "A🌙" }
         tvHdrTitle.setTextColor(Color.parseColor(accentHex))
         listOf(tvThemeBtn, tvLangBtn).forEach { it.setTextColor(Color.parseColor(accentHex)); it.background = box(cardHex, strokeHex, 99) }
         listOf(c1Card, c2Card, c3Card, c4Card).forEach { it.background = box(cardHex, strokeHex, 16) }
@@ -800,7 +800,7 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() { super.onResume(); backdrop.setThemeInstant(Prefs.isLight(this)); applyTexts(); applyTheme(false); backdrop.startAnim(); h.post(tick) }
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); val l = if (Prefs.themeMode(this) == 0) (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES else Prefs.isLight(this); backdrop.animateThemeTo(l); applyTexts(); applyTheme(true); Thread { AbroadWidgetProvider.updateAll(this) }.start() }
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); val l = if (Prefs.themeMode(this@MainActivity) == 0) (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES else Prefs.isLight(this); backdrop.animateThemeTo(l); applyTexts(); applyTheme(true); Thread { AbroadWidgetProvider.updateAll(this@MainActivity) }.start() }
     override fun onPause() { super.onPause(); backdrop.stopAnim(); h.removeCallbacks(tick) }
     override fun onDestroy() { pulseAnim?.cancel(); super.onDestroy() }
 
