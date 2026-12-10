@@ -6,15 +6,18 @@ import android.app.*
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.*
-import android.content.res.Configuration
 import android.content.pm.*
+import android.content.res.Configuration
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
+import android.text.Editable
 import android.text.GetChars
 import android.text.InputType
+import android.text.TextWatcher
 import android.text.method.TransformationMethod
 import android.view.*
 import android.view.animation.DecelerateInterpolator
@@ -72,6 +75,8 @@ object Prefs {
     fun setRecentLogs(c: Context, json: String) = sp(c).edit().putString("recent_logs", json).apply()
     fun getKey(c: Context) = sp(c).getString("api_key", "") ?: ""
     fun setKey(c: Context, k: String) = sp(c).edit().putString("api_key", k.trim()).apply()
+    fun isKeyVerified(c: Context) = sp(c).getBoolean("key_verified", false)
+    fun setKeyVerified(c: Context, v: Boolean) = sp(c).edit().putBoolean("key_verified", v).apply()
     fun isAuto(c: Context) = sp(c).getBoolean("auto_poll", false)
     fun setAuto(c: Context, on: Boolean) = sp(c).edit().putBoolean("auto_poll", on).apply()
     fun getData(c: Context) = sp(c).getString("last_data", "") ?: ""
@@ -83,15 +88,35 @@ object Prefs {
 }
 
 object Notifier {
-    const val CH_SVC = "abroad_svc"; const val CH_ALT = "abroad_alt"; const val ID_SVC = 1001; const val ID_LEAD = 3001; const val ID_LAND = 3002
+    const val CH_SVC = "abroad_svc"
+    const val CH_LEAD = "abroad_ch_lead_v1"
+    const val CH_LAND = "abroad_ch_land_v1"
+    const val CH_BUY = "abroad_ch_buy_v1"
+    const val CH_SELL = "abroad_ch_sell_v1"
+    const val CH_ALERT = "abroad_ch_alert_v1"
+    const val ID_SVC = 1001; const val ID_LEAD = 3001; const val ID_LAND = 3002
+
     private fun planeBmp(c: Context): Bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).apply {
         val cv = Canvas(this); cv.drawColor(Color.parseColor("#181E27"))
         c.getDrawable(R.drawable.ic_plane)?.let { d -> d.setTint(Color.parseColor("#5BB6D6")); d.setBounds(24, 24, 104, 104); d.draw(cv) }
     }
+    private fun makeCh(nm: NotificationManager, id: String, name: String, rawRes: Int, pkg: String) {
+        if (nm.getNotificationChannel(id) != null) return
+        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        val ch = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(true); setSound(Uri.parse("android.resource://$pkg/$rawRes"), attrs)
+        }
+        nm.createNotificationChannel(ch)
+    }
     fun init(c: Context) {
         val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (nm.getNotificationChannel(CH_SVC) == null) nm.createNotificationChannel(NotificationChannel(CH_SVC, "Bridge Service", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
-        if (nm.getNotificationChannel(CH_ALT) == null) nm.createNotificationChannel(NotificationChannel(CH_ALT, "TORN Alerts", NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) })
+        val p = c.packageName
+        makeCh(nm, CH_LEAD, "Pre-Landing Countdown", R.raw.snd_lead, p)
+        makeCh(nm, CH_LAND, "Landing Alert", R.raw.snd_land, p)
+        makeCh(nm, CH_BUY, "Abroad Purchase", R.raw.snd_buy, p)
+        makeCh(nm, CH_SELL, "Abroad Sale", R.raw.snd_sell, p)
+        makeCh(nm, CH_ALERT, "Abroad Warning / Hospital", R.raw.snd_alert, p)
     }
     fun canNotify(c: Context): Boolean {
         val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -106,10 +131,10 @@ object Notifier {
             .setContentText(Prefs.tr(c, "Bridge lokal 127.0.0.1:8765 siap", "Local bridge 127.0.0.1:8765 ready"))
             .setContentIntent(pi).setOngoing(true).build()
     }
-    fun show(c: Context, id: Int, title: String, body: String) {
+    fun show(c: Context, id: Int, title: String, body: String, channelId: String = CH_BUY) {
         init(c); if (!canNotify(c)) return
         val pi = PendingIntent.getActivity(c, id, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.torn.com/page.php?sid=travel")), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(c, CH_ALT).setSmallIcon(R.drawable.ic_plane).setColor(Color.parseColor("#181E27")).setLargeIcon(planeBmp(c))
+        val n = Notification.Builder(c, channelId).setSmallIcon(R.drawable.ic_plane).setColor(Color.parseColor("#181E27")).setLargeIcon(planeBmp(c))
             .setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body)).setContentIntent(pi).setAutoCancel(true).build()
         (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(id, n)
     }
@@ -117,7 +142,7 @@ object Notifier {
         init(c); if (!canNotify(c)) return
         val (title, body) = AlarmReceiver.msg(false, dest, leftSec, lang, demo)
         val pi = PendingIntent.getActivity(c, ID_LEAD, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.torn.com/page.php?sid=travel")), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(c, CH_ALT)
+        val n = Notification.Builder(c, CH_LEAD)
             .setSmallIcon(R.drawable.ic_plane).setColor(Color.parseColor("#181E27")).setLargeIcon(planeBmp(c))
             .setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
             .setWhen(eta * 1000L).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
@@ -167,7 +192,7 @@ class AlarmReceiver : BroadcastReceiver() {
         if (land) {
             BridgeService.stopCountdown(c); Notifier.cancel(c, Notifier.ID_LEAD)
             val (t, b) = msg(true, dest, 0, lang, demo)
-            Notifier.show(c, Notifier.ID_LAND, t, b)
+            Notifier.show(c, Notifier.ID_LAND, t, b, Notifier.CH_LAND)
             Prefs.clearSched(c); Thread { AbroadWidgetProvider.updateAll(c) }.start()
         } else {
             val now = System.currentTimeMillis() / 1000L
@@ -277,11 +302,17 @@ class HttpServer(private val ctx: Context) {
                 Prefs.setBrowserSync(ctx, now)
                 val j = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
                 val id = j.optString("id", "").trim()
+                val title = j.optString("title", "Abroad Log"); val msgBody = j.optString("body", "")
                 val seen = Prefs.seenLogs(ctx)
                 if (id.isNotEmpty() && !seen.add("n:$id")) { replyJson(s, 200, JSONObject().put("ok", true).put("dedup", true)); return }
                 if (id.isNotEmpty()) Prefs.saveLogs(ctx, seen)
+                val ch = when {
+                    id.startsWith("hosp-") || title.contains("Hospital", true) || title.contains("Rumah Sakit", true) -> Notifier.CH_ALERT
+                    title.contains("Jual", true) || title.contains("Sale", true) -> Notifier.CH_SELL
+                    else -> Notifier.CH_BUY
+                }
                 replyJson(s, 200, JSONObject().put("ok", true))
-                pool.execute { Notifier.show(ctx, (System.currentTimeMillis() % 80000).toInt() + 6000, j.optString("title", "Abroad Log"), j.optString("body", "")) }
+                pool.execute { Notifier.show(ctx, (System.currentTimeMillis() % 80000).toInt() + 6000, title, msgBody, ch) }
             }
             else -> replyJson(s, 404, JSONObject().put("ok", false).put("error", "not_found"))
         }
@@ -301,6 +332,20 @@ class HttpServer(private val ctx: Context) {
 }
 
 object TornClient {
+    fun verifyKey(c: Context, rawKey: String): Pair<Boolean, String> {
+        val key = rawKey.trim()
+        if (!key.matches(Regex("^[A-Za-z0-9]{16}$"))) return false to Prefs.tr(c, "Format key harus tepat 16 huruf/angka.", "Key must be exactly 16 letters/digits.")
+        return try {
+            val res = get("https://api.torn.com/v2/user/basic?key=${URLEncoder.encode(key, "UTF-8")}&comment=AbroadLogVerify")
+            val err = res.optJSONObject("error")
+            if (err != null) return false to "Torn API ${err.optInt("code")}: ${err.optString("error")}"
+            val name = res.optJSONObject("profile")?.optString("name", "") ?: ""
+            true to if (name.isNotBlank()) Prefs.tr(c, "Terverifikasi ($name)", "Verified ($name)") else Prefs.tr(c, "API Key valid!", "API Key valid!")
+        } catch (e: Exception) {
+            false to Prefs.tr(c, "Gagal menghubungi Torn: ${e.message}", "Failed contacting Torn: ${e.message}")
+        }
+    }
+
     fun fetchNow(c: Context): String {
         val key = Prefs.getKey(c); if (key.isBlank()) return Prefs.tr(c, "API Key Torn belum diisi.", "Torn API Key is empty.")
         return try {
@@ -309,7 +354,7 @@ object TornClient {
             val travel = get("https://api.torn.com/v2/user/travel?key=$enc&comment=AbroadLogApp")
             val log = get("https://api.torn.com/v2/user/log?log=4201,4211&limit=10&sort=desc&key=$enc&comment=AbroadLogApp")
             for (r in listOf(basic, travel, log)) r.optJSONObject("error")?.let {
-                if (it.optInt("code") in listOf(1, 2, 10, 18)) Prefs.setAuto(c, false)
+                if (it.optInt("code") in listOf(1, 2, 10, 18)) { Prefs.setAuto(c, false); Prefs.setKeyVerified(c, false) }
                 return "Torn API Error ${it.optInt("code")}: ${it.optString("error")}".also { m -> Prefs.setData(c, m) }
             }
             val now = System.currentTimeMillis() / 1000L
@@ -325,6 +370,14 @@ object TornClient {
             Prefs.setPlayer(c, kind, state, dest, desc)
             val lang = if (Prefs.isEn(c)) "en" else "id"
             if (kind == "fly" && eta > now) AlarmScheduler.schedule(c, FlightSchedule(eta, dest, 30, lang, false, "torn-api"))
+            if (kind == "abroad" && state.equals("hospital", true)) {
+                val hKey = "h:${dest}:${now / 1800}"
+                val seenH = Prefs.seenLogs(c)
+                if (seenH.add(hKey)) {
+                    Prefs.saveLogs(c, seenH)
+                    Notifier.show(c, 4500, Prefs.tr(c, "TORN: Rumah Sakit Luar Negeri", "TORN: Hospital Abroad"), "$dest • $desc", Notifier.CH_ALERT)
+                }
+            }
             val seen = Prefs.seenLogs(c); val first = Prefs.isFirstRun(c); var baru = 0
             val raw = log.opt("log"); val list = mutableListOf<JSONObject>()
             if (raw is JSONArray) for (i in 0 until raw.length()) raw.optJSONObject(i)?.let { list.add(it) }
@@ -340,7 +393,7 @@ object TornClient {
                     baru++
                     val ttl = if (sell) Prefs.tr(c, "TORN: Penjualan Luar Negeri", "TORN: Abroad Sale") else Prefs.tr(c, "TORN: Pembelian Luar Negeri", "TORN: Abroad Purchase")
                     val body = "${Prefs.tr(c, "Transaksi baru", "New transaction")}${if (qty > 0) " (${qty}x)" else ""}${if (tot >= 0) " • $${String.format(Locale.US, "%,d", tot)}" else ""}"
-                    Notifier.show(c, (System.currentTimeMillis() % 90000).toInt() + 4000, ttl, body)
+                    Notifier.show(c, (System.currentTimeMillis() % 90000).toInt() + 4000, ttl, body, if (sell) Notifier.CH_SELL else Notifier.CH_BUY)
                 }
             }
             if (recent.length() > 0) Prefs.setRecentLogs(c, recent.toString())
@@ -448,25 +501,21 @@ class BackdropView(c: Context) : View(c) {
     private val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val rainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val moonOut = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-    private val planePath = Path()
-    private val boltPath = Path()
+    private val planePath = Path(); private val boltPath = Path()
     private val stars = Array(20) { i -> floatArrayOf(((i * 37 + 13) % 97) / 100f, ((i * 53 + 7) % 44) / 100f, 1.4f + (i % 3) * 0.7f, (i * 0.9f)) }
     private val clouds = arrayOf(
         floatArrayOf(0.10f, 0.14f, 1.15f, 0.011f), floatArrayOf(0.55f, 0.22f, 1.35f, 0.008f),
         floatArrayOf(0.85f, 0.11f, 0.95f, 0.014f), floatArrayOf(0.28f, 0.34f, 1.25f, 0.009f), floatArrayOf(0.72f, 0.42f, 1.05f, 0.012f)
     )
     private var themeT = if (Prefs.isLight(c)) 1f else 0f
-    private var themeAnim: ValueAnimator? = null
-    private var running = false
-    private var t0 = SystemClock.uptimeMillis()
+    private var themeAnim: ValueAnimator? = null; private var running = false; private var t0 = SystemClock.uptimeMillis()
 
     fun setThemeInstant(light: Boolean) { themeAnim?.cancel(); themeT = if (light) 1f else 0f; invalidate() }
     fun animateThemeTo(light: Boolean) {
         themeAnim?.cancel()
         themeAnim = ValueAnimator.ofFloat(themeT, if (light) 1f else 0f).apply {
             duration = 600L; interpolator = DecelerateInterpolator()
-            addUpdateListener { themeT = it.animatedValue as Float; invalidate() }
-            start()
+            addUpdateListener { themeT = it.animatedValue as Float; invalidate() }; start()
         }
     }
     fun startAnim() { if (!running) { running = true; invalidate() } }
@@ -475,52 +524,28 @@ class BackdropView(c: Context) : View(c) {
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
     private fun lerpCol(c1: Int, c2: Int, t: Float): Int {
         val k = t.coerceIn(0f, 1f)
-        return Color.argb(
-            (Color.alpha(c1) + (Color.alpha(c2) - Color.alpha(c1)) * k).toInt(),
-            (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * k).toInt(),
-            (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * k).toInt(),
-            (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * k).toInt()
-        )
+        return Color.argb((Color.alpha(c1) + (Color.alpha(c2) - Color.alpha(c1)) * k).toInt(), (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * k).toInt(), (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * k).toInt(), (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * k).toInt())
     }
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat(); if (w <= 0f || h <= 0f) return
-        val dp = resources.displayMetrics.density
-        val sec = (SystemClock.uptimeMillis() - t0) / 1000f
-        val tt = themeT
-
-        // Siklus badai petir: tenang (~14 dtk) -> badai petir (~8 dtk) -> ulang
+        val dp = resources.displayMetrics.density; val sec = (SystemClock.uptimeMillis() - t0) / 1000f; val tt = themeT
         val cyc = sec % 22f
-        val storm = when {
-            cyc < 12f -> 0f
-            cyc < 14f -> (cyc - 12f) / 2f
-            cyc < 20f -> 1f
-            else -> (22f - cyc) / 2f
-        }
-        val flashPhase = if (storm > 0.35f) (cyc % 2.6f) else 9f
-        val flash = when {
-            flashPhase < 0.08f -> (1f - flashPhase / 0.08f) * storm
-            flashPhase in 0.14f..0.28f -> (1f - (flashPhase - 0.14f) / 0.14f) * 0.72f * storm
-            else -> 0f
-        }
+        val storm = when { cyc < 12f -> 0f; cyc < 14f -> (cyc - 12f) / 2f; cyc < 20f -> 1f; else -> (22f - cyc) / 2f }
+        val fp = if (storm > 0.35f) (cyc % 2.6f) else 9f
+        val flash = when { fp < 0.08f -> (1f - fp / 0.08f) * storm; fp in 0.14f..0.28f -> (1f - (fp - 0.14f) / 0.14f) * 0.72f * storm; else -> 0f }
 
-        // 1. Gradien Langit (mulus Dark <-> Light + kilatan petir)
         val topSky = lerpCol(lerpCol(0xFF0A0F18.toInt(), 0xFFBBD7F4.toInt(), tt), 0xFF475569.toInt(), storm * 0.45f)
         val botSky = lerpCol(lerpCol(0xFF162233.toInt(), 0xFFF1F5F9.toInt(), tt), 0xFF334155.toInt(), storm * 0.35f)
         p.shader = LinearGradient(0f, 0f, 0f, h, lerpCol(topSky, 0xFFE2E8F0.toInt(), flash * 0.45f), lerpCol(botSky, 0xFF94A3B8.toInt(), flash * 0.25f), Shader.TileMode.CLAMP)
         cv.drawRect(0f, 0f, w, h, p); p.shader = null
 
-        // 2. Bintang berkelip (malam)
-        val nightAlpha = (1f - tt) * (1f - storm * 0.55f)
-        if (nightAlpha > 0.02f) {
-            for (st in stars) {
-                val tw = 0.45f + 0.55f * sin(sec * 1.8f + st[3])
-                p.color = Color.argb((nightAlpha * tw * 210).toInt().coerceIn(0, 255), 226, 232, 240)
-                cv.drawCircle(st[0] * w, st[1] * h, st[2] * dp * 0.5f, p)
-            }
+        val nightA = (1f - tt) * (1f - storm * 0.55f)
+        if (nightA > 0.02f) for (st in stars) {
+            p.color = Color.argb((nightA * (0.45f + 0.55f * sin(sec * 1.8f + st[3])) * 210).toInt().coerceIn(0, 255), 226, 232, 240)
+            cv.drawCircle(st[0] * w, st[1] * h, st[2] * dp * 0.5f, p)
         }
 
-        // 3. Bulan Sabit (malam) & Matahari (siang) dengan transisi naik-turun mulus
         val cx = w * 0.80f; val baseCy = h * 0.14f
         if (tt < 0.98f) {
             val mY = baseCy + tt * dp * 70f; val mR = dp * 21f; val mA = ((1f - tt) * (1f - storm * 0.3f) * 245).toInt().coerceIn(0, 255)
@@ -538,75 +563,49 @@ class BackdropView(c: Context) : View(c) {
             p.color = Color.argb(sA, 251, 191, 36); cv.drawCircle(cx, sY, sR, p)
         }
 
-        // 4. Pesawat terbang melintas diagonal pelan + contrail + strobo
-        val pProg = (sec * 0.045f) % 1.35f - 0.15f
-        val px = pProg * w; val py = h * 0.27f - pProg * h * 0.08f
+        val pProg = (sec * 0.045f) % 1.35f - 0.15f; val px = pProg * w; val py = h * 0.27f - pProg * h * 0.08f
         p.color = Color.argb((lerp(90f, 110f, tt)).toInt(), if (tt > 0.5f) 2 else 91, if (tt > 0.5f) 132 else 182, if (tt > 0.5f) 199 else 214)
-        p.strokeWidth = dp * 1.5f
-        cv.drawLine(px - dp * 55f, py + dp * 13f, px - dp * 6f, py + dp * 1.5f, p)
-        cv.save(); cv.translate(px, py); cv.rotate(76f)
-        val ps = dp * 0.9f; planePath.reset()
-        planePath.moveTo(0f, -12f * ps); planePath.lineTo(2.4f * ps, -3f * ps); planePath.lineTo(12f * ps, 2f * ps)
-        planePath.lineTo(12f * ps, 4.5f * ps); planePath.lineTo(2.4f * ps, 2f * ps); planePath.lineTo(2.2f * ps, 8.5f * ps)
-        planePath.lineTo(5.5f * ps, 11f * ps); planePath.lineTo(5.5f * ps, 12.5f * ps); planePath.lineTo(0f, 11f * ps)
-        planePath.lineTo(-5.5f * ps, 12.5f * ps); planePath.lineTo(-5.5f * ps, 11f * ps); planePath.lineTo(-2.2f * ps, 8.5f * ps)
+        p.strokeWidth = dp * 1.5f; cv.drawLine(px - dp * 55f, py + dp * 13f, px - dp * 6f, py + dp * 1.5f, p)
+        cv.save(); cv.translate(px, py); cv.rotate(76f); val ps = dp * 0.9f; planePath.reset()
+        planePath.moveTo(0f, -12f * ps); planePath.lineTo(2.4f * ps, -3f * ps); planePath.lineTo(12f * ps, 2f * ps); planePath.lineTo(12f * ps, 4.5f * ps)
+        planePath.lineTo(2.4f * ps, 2f * ps); planePath.lineTo(2.2f * ps, 8.5f * ps); planePath.lineTo(5.5f * ps, 11f * ps); planePath.lineTo(5.5f * ps, 12.5f * ps)
+        planePath.lineTo(0f, 11f * ps); planePath.lineTo(-5.5f * ps, 12.5f * ps); planePath.lineTo(-5.5f * ps, 11f * ps); planePath.lineTo(-2.2f * ps, 8.5f * ps)
         planePath.lineTo(-2.4f * ps, 2f * ps); planePath.lineTo(-12f * ps, 4.5f * ps); planePath.lineTo(-12f * ps, 2f * ps); planePath.lineTo(-2.4f * ps, -3f * ps)
         planePath.close(); cv.drawPath(planePath, p)
         if (((sec * 2f).toInt() % 3) == 0) { p.color = Color.argb(200, 61, 220, 132); cv.drawCircle(0f, -11f * ps, dp * 2.2f, p) }
         cv.restore()
 
-        // 5. Rintik hujan tipis saat fase badai
         if (storm > 0.2f) {
-            rainPaint.color = Color.argb((storm * lerp(75f, 95f, tt)).toInt(), 186, 230, 253)
-            rainPaint.strokeWidth = dp * 1.1f
-            for (r in 0 until 26) {
-                val rx = ((r * 73 + sec * 60f) % (w + 40f)) - 20f
-                val ry = ((r * 137 + sec * 520f) % (h + 60f)) - 30f
-                cv.drawLine(rx, ry, rx - dp * 5f, ry + dp * 18f, rainPaint)
-            }
+            rainPaint.color = Color.argb((storm * lerp(75f, 95f, tt)).toInt(), 186, 230, 253); rainPaint.strokeWidth = dp * 1.1f
+            for (r in 0 until 26) { val rx = ((r * 73 + sec * 60f) % (w + 40f)) - 20f; val ry = ((r * 137 + sec * 520f) % (h + 60f)) - 30f; cv.drawLine(rx, ry, rx - dp * 5f, ry + dp * 18f, rainPaint) }
         }
-
-        // 6. Petir bercabang di balik & bawah awan pekat
         if (flash > 0.08f) {
             val bx = w * (if ((cyc.toInt() % 2) == 0) 0.30f else 0.68f); val by = h * 0.22f
-            boltPath.reset(); boltPath.moveTo(bx, by); boltPath.lineTo(bx - dp * 14f, by + dp * 38f)
-            boltPath.lineTo(bx + dp * 8f, by + dp * 52f); boltPath.lineTo(bx - dp * 18f, by + dp * 105f)
-            boltPath.lineTo(bx + dp * 2f, by + dp * 116f); boltPath.lineTo(bx - dp * 20f, by + dp * 175f)
+            boltPath.reset(); boltPath.moveTo(bx, by); boltPath.lineTo(bx - dp * 14f, by + dp * 38f); boltPath.lineTo(bx + dp * 8f, by + dp * 52f); boltPath.lineTo(bx - dp * 18f, by + dp * 105f); boltPath.lineTo(bx + dp * 2f, by + dp * 116f); boltPath.lineTo(bx - dp * 20f, by + dp * 175f)
             boltPaint.color = Color.argb((flash * 140).toInt().coerceIn(0, 255), 147, 197, 253); boltPaint.strokeWidth = dp * 7f; cv.drawPath(boltPath, boltPaint)
             boltPaint.color = Color.argb((flash * 255).toInt().coerceIn(0, 255), 255, 255, 255); boltPaint.strokeWidth = dp * 2.4f; cv.drawPath(boltPath, boltPaint)
         }
-
-        // 7. Awan pekat berlapis (mengikuti tema & intensitas badai + pantulan kilat)
-        val cloudCalm = lerpCol(0xD8243347.toInt(), 0xE8FFFFFF.toInt(), tt)
-        val cloudStorm = lerpCol(0xEC16202E.toInt(), 0xEB64748B.toInt(), tt)
-        val cloudCol = lerpCol(lerpCol(cloudCalm, cloudStorm, storm), 0xFFF8FAFC.toInt(), flash * 0.55f)
+        val cloudCol = lerpCol(lerpCol(lerpCol(0xD8243347.toInt(), 0xE8FFFFFF.toInt(), tt), lerpCol(0xEC16202E.toInt(), 0xEB64748B.toInt(), tt), storm), 0xFFF8FAFC.toInt(), flash * 0.55f)
         val cloudHi = lerpCol(cloudCol, 0xFFFFFFFF.toInt(), 0.22f + flash * 0.45f)
         for (cl in clouds) {
-            val cx2 = (((cl[0] + sec * cl[3]) % 1.35f) - 0.18f) * w
-            val cy2 = cl[1] * h; val sc2 = cl[2] * dp * (1f + storm * 0.12f)
-            p.color = cloudCol
-            cv.drawCircle(cx2, cy2, 26f * sc2, p)
-            cv.drawCircle(cx2 - 28f * sc2, cy2 + 8f * sc2, 20f * sc2, p)
-            cv.drawCircle(cx2 + 30f * sc2, cy2 + 7f * sc2, 21f * sc2, p)
-            cv.drawCircle(cx2 + 12f * sc2, cy2 - 8f * sc2, 22f * sc2, p)
-            p.color = cloudHi
-            cv.drawCircle(cx2 - 8f * sc2, cy2 - 11f * sc2, 18f * sc2, p)
+            val cx2 = (((cl[0] + sec * cl[3]) % 1.35f) - 0.18f) * w; val cy2 = cl[1] * h; val sc2 = cl[2] * dp * (1f + storm * 0.12f)
+            p.color = cloudCol; cv.drawCircle(cx2, cy2, 26f * sc2, p); cv.drawCircle(cx2 - 28f * sc2, cy2 + 8f * sc2, 20f * sc2, p); cv.drawCircle(cx2 + 30f * sc2, cy2 + 7f * sc2, 21f * sc2, p); cv.drawCircle(cx2 + 12f * sc2, cy2 - 8f * sc2, 22f * sc2, p)
+            p.color = cloudHi; cv.drawCircle(cx2 - 8f * sc2, cy2 - 11f * sc2, 18f * sc2, p)
         }
-
         if (running) postInvalidateOnAnimation()
     }
 }
 
 class MainActivity : Activity() {
     private val h = Handler(Looper.getMainLooper()); private val ex = Executors.newSingleThreadExecutor()
-    private var pulseAnim: ObjectAnimator? = null
+    private var pulseAnim: ObjectAnimator? = null; private var verifyingKey = false
     private lateinit var backdrop: BackdropView; private lateinit var scroll: ScrollView
     private lateinit var loadingOverlay: FrameLayout; private lateinit var loadCard: LinearLayout; private lateinit var tvLoadMsg: TextView
     private lateinit var tvHdrTitle: TextView; private lateinit var tvThemeBtn: TextView; private lateinit var tvLangBtn: TextView; private lateinit var tvPill: TextView
     private lateinit var c1Card: LinearLayout; private lateinit var c2Card: LinearLayout; private lateinit var c3Card: LinearLayout; private lateinit var c4Card: LinearLayout
     private lateinit var t1: TextView; private lateinit var t2: TextView; private lateinit var t3: TextView; private lateinit var t4: TextView
     private lateinit var tvSch: TextView; private lateinit var tvPerm: TextView; private lateinit var tvTok: TextView; private lateinit var tvSrv: TextView
-    private lateinit var tvData: TextView; private lateinit var tvDash: TextView
+    private lateinit var tvKeyHint: TextView; private lateinit var tvData: TextView; private lateinit var tvDash: TextView
     private lateinit var bCopy: Button; private lateinit var bReset: Button; private lateinit var bSrv: Button
     private lateinit var bNotif: Button; private lateinit var bExact: Button; private lateinit var bSaveKey: Button; private lateinit var bFetch: Button
     private lateinit var etKey: EditText; private lateinit var cbAuto: CheckBox; private lateinit var cbBlur: CheckBox
@@ -616,7 +615,7 @@ class MainActivity : Activity() {
     private fun box(bg: String, st: String, r: Int) = GradientDrawable().apply { setColor(Color.parseColor(bg)); setStroke(dp(1), Color.parseColor(st)); cornerRadius = dp(r).toFloat() }
     private fun press(v: View) {
         v.setOnTouchListener { view, ev ->
-            when (ev.action) {
+            if (view.isEnabled) when (ev.action) {
                 MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.85f).setDuration(80L).start()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140L).start()
             }
@@ -631,7 +630,7 @@ class MainActivity : Activity() {
 
         val animIn = { v: View, d: Long -> v.alpha = 0f; v.translationY = dp(16).toFloat(); v.animate().alpha(1f).translationY(0f).setDuration(320L).setStartDelay(d).setInterpolator(DecelerateInterpolator()).start() }
         val card = { delay: Long -> LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutTransition = LayoutTransition(); setPadding(dp(15), dp(13), dp(15), dp(13)); layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(11) }; animIn(this, delay) } }
-        val btn = { LinearLayout(this) ; Button(this).apply { isAllCaps = false; textSize = 13f; setPadding(dp(14), dp(8), dp(14), dp(8)); minHeight = dp(38); press(this) } }
+        val btn = { Button(this).apply { isAllCaps = false; textSize = 13f; setPadding(dp(14), dp(8), dp(14), dp(8)); minHeight = dp(38); press(this) } }
         val ttl = { TextView(this).apply { textSize = 14f; setTypeface(null, Typeface.BOLD); setPadding(0, 0, 0, dp(6)) } }
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(22)) }
@@ -671,20 +670,63 @@ class MainActivity : Activity() {
         c3Card = card(150L).apply {
             t3 = ttl(); addView(t3)
             etKey = EditText(this@MainActivity).apply {
-                textSize = 14f; isSingleLine = true; privateImeOptions = "nm"
+                textSize = 14f; isSingleLine = true; privateImeOptions = "nm"; isSaveEnabled = false
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 transformationMethod = PartialMaskMethod(); setText(Prefs.getKey(this@MainActivity)); setPadding(dp(11), dp(10), dp(11), dp(10))
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                    override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(s: Editable?) { validateKeyInput() }
+                })
             }
             addView(etKey)
+            tvKeyHint = TextView(this@MainActivity).apply { textSize = 11.5f; setPadding(dp(2), dp(5), dp(2), dp(4)) }
+            addView(tvKeyHint)
             cbAuto = CheckBox(this@MainActivity).apply { textSize = 12.5f; isChecked = Prefs.isAuto(this@MainActivity); setOnCheckedChangeListener { _, on -> Prefs.setAuto(this@MainActivity, on) } }
             addView(cbAuto)
             addView(LinearLayout(this@MainActivity).apply {
                 setPadding(0, dp(4), 0, dp(6))
-                bSaveKey = btn().apply { setOnClickListener { Prefs.setKey(this@MainActivity, etKey.text.toString()); Prefs.setFirstRun(this@MainActivity, true); Toast.makeText(this@MainActivity, Prefs.tr(this@MainActivity, "Tersimpan", "Saved"), Toast.LENGTH_SHORT).show() } }
+                bSaveKey = btn().apply {
+                    setOnClickListener {
+                        val cand = etKey.text.toString().trim()
+                        if (!cand.matches(Regex("^[A-Za-z0-9]{16}$")) || verifyingKey) return@setOnClickListener
+                        verifyingKey = true; validateKeyInput()
+                        setLoading(true, Prefs.tr(this@MainActivity, "Memverifikasi API Key...", "Verifying API Key..."))
+                        ex.execute {
+                            val (ok, msg) = TornClient.verifyKey(this@MainActivity, cand)
+                            h.post {
+                                verifyingKey = false; setLoading(false)
+                                if (ok) {
+                                    Prefs.setKey(this@MainActivity, cand); Prefs.setKeyVerified(this@MainActivity, true); Prefs.setFirstRun(this@MainActivity, true)
+                                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                                }
+                                validateKeyInput(if (!ok) msg else null)
+                            }
+                        }
+                    }
+                }
                 bFetch = btn().apply {
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) }
-                    setOnClickListener { Prefs.setKey(this@MainActivity, etKey.text.toString()); setLoading(true); ex.execute { val r = TornClient.fetchNow(this@MainActivity); h.post { setLoading(false); tvData.text = r; refresh() } } }
+                    setOnClickListener {
+                        val cur = etKey.text.toString().trim(); val saved = Prefs.getKey(this@MainActivity)
+                        if (cur.isNotEmpty() && cur != saved) {
+                            if (!cur.matches(Regex("^[A-Za-z0-9]{16}$"))) { Toast.makeText(this@MainActivity, Prefs.tr(this@MainActivity, "API Key harus tepat 16 huruf/angka.", "API Key must be 16 letters/digits."), Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                            setLoading(true, Prefs.tr(this@MainActivity, "Memverifikasi & mengambil data...", "Verifying & fetching data..."))
+                            ex.execute {
+                                val (ok, vMsg) = TornClient.verifyKey(this@MainActivity, cur)
+                                val res = if (ok) { Prefs.setKey(this@MainActivity, cur); Prefs.setKeyVerified(this@MainActivity, true); TornClient.fetchNow(this@MainActivity) } else vMsg
+                                h.post { setLoading(false); tvData.text = res; validateKeyInput(if (!ok) vMsg else null); refresh() }
+                            }
+                        } else if (saved.isBlank()) {
+                            Toast.makeText(this@MainActivity, Prefs.tr(this@MainActivity, "Isi dan verifikasi API Key dulu.", "Enter and verify API Key first."), Toast.LENGTH_SHORT).show()
+                        } else {
+                            setLoading(true, Prefs.tr(this@MainActivity, "Memanggil Torn API...", "Fetching Torn API..."))
+                            ex.execute { val r = TornClient.fetchNow(this@MainActivity); h.post { setLoading(false); tvData.text = r; refresh() } }
+                        }
+                    }
                 }
                 addView(bSaveKey); addView(bFetch)
             })
@@ -732,24 +774,76 @@ class MainActivity : Activity() {
         applyTexts(); applyTheme(animate = false); refresh()
     }
 
+    private fun validateKeyInput(serverError: String? = null) {
+        val light = Prefs.isLight(this); val blur = Prefs.isBlur(this)
+        val inputHex = if (light) "#EBF2FA" else "#111720"
+        val defStroke = if (light) "#B8CBE0" else "#2C3848"
+        val textSec = if (light) "#475569" else "#93A0B3"
+        val raw = etKey.text.toString(); val txt = raw.trim(); val saved = Prefs.getKey(this)
+        val okChars = txt.all { it.isLetterOrDigit() }
+
+        if (serverError != null) {
+            etKey.background = box(inputHex, "#E57373", 10)
+            tvKeyHint.text = "✕ $serverError"; tvKeyHint.setTextColor(Color.parseColor("#E57373"))
+            bSaveKey.isEnabled = !verifyingKey && txt.length == 16 && okChars
+            bSaveKey.alpha = if (bSaveKey.isEnabled) 1f else 0.45f
+            return
+        }
+
+        when {
+            txt.isEmpty() -> {
+                etKey.background = box(inputHex, defStroke, 10)
+                tvKeyHint.text = Prefs.tr(this, "Isi tepat 16 karakter huruf/angka Torn API Key", "Enter exact 16-char alphanumeric Torn API Key")
+                tvKeyHint.setTextColor(Color.parseColor(textSec)); bSaveKey.isEnabled = false
+            }
+            !okChars || raw != txt -> {
+                etKey.background = box(inputHex, "#E57373", 10)
+                tvKeyHint.text = Prefs.tr(this, "Format salah: hanya huruf & angka tanpa spasi/simbol", "Invalid format: letters & digits only, no spaces/symbols")
+                tvKeyHint.setTextColor(Color.parseColor("#E57373")); bSaveKey.isEnabled = false
+            }
+            txt.length < 16 -> {
+                etKey.background = box(inputHex, "#D97706", 10)
+                tvKeyHint.text = Prefs.tr(this, "Kurang ${16 - txt.length} karakter lagi (${txt.length}/16)", "Need ${16 - txt.length} more characters (${txt.length}/16)")
+                tvKeyHint.setTextColor(Color.parseColor("#D97706")); bSaveKey.isEnabled = false
+            }
+            txt.length > 16 -> {
+                etKey.background = box(inputHex, "#E57373", 10)
+                tvKeyHint.text = Prefs.tr(this, "Kelebihan karakter: maksimal 16 (${txt.length}/16)", "Too long: maximum 16 characters (${txt.length}/16)")
+                tvKeyHint.setTextColor(Color.parseColor("#E57373")); bSaveKey.isEnabled = false
+            }
+            txt == saved && Prefs.isKeyVerified(this) -> {
+                etKey.background = box(inputHex, if (light) "#059669" else "#3DDC84", 10)
+                tvKeyHint.text = Prefs.tr(this, "✓ Key aktif & sudah terverifikasi (16/16)", "✓ Key active & verified (16/16)")
+                tvKeyHint.setTextColor(Color.parseColor(if (light) "#059669" else "#3DDC84")); bSaveKey.isEnabled = false
+            }
+            else -> {
+                etKey.background = box(inputHex, if (light) "#0284C7" else "#5BB6D6", 10)
+                tvKeyHint.text = Prefs.tr(this, "✓ Format 16/16 valid — ketuk Simpan Key untuk verifikasi", "✓ Valid 16/16 format — tap Save Key to verify")
+                tvKeyHint.setTextColor(Color.parseColor(if (light) "#0284C7" else "#5BB6D6")); bSaveKey.isEnabled = !verifyingKey
+            }
+        }
+        bSaveKey.alpha = if (bSaveKey.isEnabled) 1f else 0.45f
+    }
+
     private fun applyTexts() {
         val t = { id: String, en: String -> Prefs.tr(this, id, en) }
-        tvLangBtn.text = when (Prefs.langMode(this@MainActivity)) { 1 -> "ID"; 2 -> "EN"; else -> if (Prefs.isEn(this)) "A·EN" else "A·ID" }
+        tvLangBtn.text = when (Prefs.langMode(this)) { 1 -> "ID"; 2 -> "EN"; else -> if (Prefs.isEn(this)) "A·EN" else "A·ID" }
         t1.text = t("Status Penerbangan & Izin", "Flight Status & Permissions")
         bNotif.text = t("Izin Notifikasi", "Allow Notifications"); bExact.text = t("Izin Alarm Tepat", "Allow Exact Alarms")
         t2.text = t("Koneksi TamperMonkey (127.0.0.1:8765)", "TamperMonkey Bridge (127.0.0.1:8765)")
         bCopy.text = t("Salin Token", "Copy Token"); bReset.text = t("Ganti", "Reset")
         t3.text = t("Panggil Data Baru (Torn API v2)", "Fetch New Data (Torn API v2)")
-        etKey.hint = t("Torn API Key (opsional)", "Torn API Key (optional)")
+        etKey.hint = t("Torn API Key (16 karakter)", "Torn API Key (16 chars)")
         cbAuto.text = t("Auto-cek 60 dtk (jeda saat browser aktif)", "Auto-check 60s (pauses when browser active)")
         bSaveKey.text = t("Simpan Key", "Save Key"); bFetch.text = t("Ambil Data Baru", "Fetch New Data")
         t4.text = t("Dashboard & Tampilan", "Dashboard & Appearance")
         cbBlur.text = t("Efek Blur & Latar Animasi", "Blur Effect & Animated Sky")
         tvLoadMsg.text = t("Memanggil Torn API...", "Fetching Torn API...")
+        validateKeyInput()
     }
 
-    private fun applyTheme(animate: Boolean) {
-        val light = Prefs.isLight(this); val blur = Prefs.isBlur(this)
+    private fun applyTheme(animate: Boolean, lightOverride: Boolean? = null) {
+        val light = lightOverride ?: Prefs.isLight(this); val blur = Prefs.isBlur(this)
         val bgHex = if (light) "#DCE9F8" else "#0B1018"
         val cardHex = if (light) (if (blur) "#CCFFFFFF" else "#FFFFFF") else (if (blur) "#C8161E29" else "#181E27")
         val strokeHex = if (light) "#B8CBE0" else "#2C3848"
@@ -759,7 +853,7 @@ class MainActivity : Activity() {
         val accentHex = if (light) "#0284C7" else "#5BB6D6"
         val secBtnBg = if (light) "#E2E8F0" else "#1F2733"
 
-        tvThemeBtn.text = when (Prefs.themeMode(this@MainActivity)) { 1 -> "🌙"; 2 -> "☀"; else -> if (light) "A☀" else "A🌙" }
+        tvThemeBtn.text = when (Prefs.themeMode(this)) { 1 -> "🌙"; 2 -> "☀"; else -> if (light) "A☀" else "A🌙" }
         tvHdrTitle.setTextColor(Color.parseColor(accentHex))
         listOf(tvThemeBtn, tvLangBtn).forEach { it.setTextColor(Color.parseColor(accentHex)); it.background = box(cardHex, strokeHex, 99) }
         listOf(c1Card, c2Card, c3Card, c4Card).forEach { it.background = box(cardHex, strokeHex, 16) }
@@ -770,10 +864,11 @@ class MainActivity : Activity() {
         listOf(bCopy, bFetch).forEach { it.setTextColor(Color.WHITE); it.background = box(accentHex, accentHex, 10) }
         listOf(bReset, bSrv, bNotif, bExact, bSaveKey).forEach { it.setTextColor(Color.parseColor(textPri)); it.background = box(secBtnBg, strokeHex, 10) }
         tvTok.setTextColor(Color.parseColor(if (light) "#059669" else "#3DDC84")); tvTok.background = box(inputHex, strokeHex, 10)
-        etKey.setTextColor(Color.parseColor(textPri)); etKey.setHintTextColor(Color.parseColor(textSec)); etKey.background = box(inputHex, strokeHex, 10)
+        etKey.setTextColor(Color.parseColor(textPri)); etKey.setHintTextColor(Color.parseColor(textSec))
         tvDash.setTextColor(Color.parseColor(textPri)); tvDash.background = box(inputHex, strokeHex, 10)
         tvSrv.setTextColor(Color.parseColor(textSec)); tvData.setTextColor(Color.parseColor(textSec))
         cbAuto.setTextColor(Color.parseColor(textPri)); cbBlur.setTextColor(Color.parseColor(textPri))
+        validateKeyInput()
 
         window.statusBarColor = Color.parseColor(bgHex); window.navigationBarColor = Color.parseColor(bgHex)
         scroll.post {
@@ -788,11 +883,10 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    private fun setLoading(show: Boolean) {
+    private fun setLoading(show: Boolean, msg: String = Prefs.tr(this, "Memanggil Torn API...", "Fetching Torn API...")) {
         if (Build.VERSION.SDK_INT >= 31) scroll.setRenderEffect(if (show && Prefs.isBlur(this)) RenderEffect.createBlurEffect(18f, 18f, Shader.TileMode.CLAMP) else null)
         if (show) {
-            tvLoadMsg.text = Prefs.tr(this, "Memanggil Torn API...", "Fetching Torn API...")
-            loadCard.requestLayout(); loadingOverlay.alpha = 0f; loadingOverlay.visibility = View.VISIBLE
+            tvLoadMsg.text = msg; loadCard.requestLayout(); loadingOverlay.alpha = 0f; loadingOverlay.visibility = View.VISIBLE
             loadingOverlay.animate().alpha(1f).setDuration(180L).start()
         } else {
             loadingOverlay.animate().alpha(0f).setDuration(160L).withEndAction { loadingOverlay.visibility = View.GONE }.start()
@@ -800,9 +894,13 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() { super.onResume(); backdrop.setThemeInstant(Prefs.isLight(this)); applyTexts(); applyTheme(false); backdrop.startAnim(); h.post(tick) }
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); val l = if (Prefs.themeMode(this@MainActivity) == 0) (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES else Prefs.isLight(this); backdrop.animateThemeTo(l); applyTexts(); applyTheme(true); Thread { AbroadWidgetProvider.updateAll(this@MainActivity) }.start() }
     override fun onPause() { super.onPause(); backdrop.stopAnim(); h.removeCallbacks(tick) }
     override fun onDestroy() { pulseAnim?.cancel(); super.onDestroy() }
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val l = if (Prefs.themeMode(this) == 0) (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES else Prefs.isLight(this)
+        backdrop.animateThemeTo(l); applyTexts(); applyTheme(true, l); Thread { AbroadWidgetProvider.updateAll(this@MainActivity) }.start()
+    }
 
     private fun fmtAgo(now: Long, t: Long) = if (t <= 0L) Prefs.tr(this, "belum pernah", "never") else "${(now - t).coerceAtLeast(0)} ${Prefs.tr(this, "dtk lalu", "s ago")}"
     private fun refresh() {
@@ -833,7 +931,7 @@ class MainActivity : Activity() {
         }
         val ld = Prefs.getData(this); tvData.text = if (ld.isNotBlank()) ld else Prefs.tr(this, "Belum ada data API ditarik.", "No API data fetched yet.")
         tvDash.text = buildString {
-            append("${Prefs.tr(this@MainActivity, "Versi", "Version")}: v2.3.1 • Port: 127.0.0.1:8765\n")
+            append("${Prefs.tr(this@MainActivity, "Versi", "Version")}: v2.4.0 • Port: 127.0.0.1:8765\n")
             val modeTxt = if (now - Prefs.lastBrowserSync(this@MainActivity) < 180) Prefs.tr(this@MainActivity, "Browser Aktif (API Hemat)", "Browser Active (API Saver)") else "Standby"
             append("Mode : $modeTxt\n")
             if (Prefs.playerAt(this@MainActivity) > 0) append("TORN : ${Prefs.playerState(this@MainActivity)} ${Prefs.playerDest(this@MainActivity)}\n")
